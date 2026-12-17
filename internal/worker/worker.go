@@ -189,11 +189,13 @@ func (w *Worker) scanRepo(ctx context.Context, p core.TaskScanPayload) (*core.Sc
 	if err := w.Engine.Git.Checkout(ctx, remote, c.SHA, dir); err != nil {
 		return nil, err
 	}
-	return ScanDir(ctx, dir, c.SHA)
+	return ScanDir(ctx, dir, c.SHA, w.Engine.Secrets)
 }
 
-// ScanDir looks at a checkout: folders first, then each Compose file.
-func ScanDir(ctx context.Context, dir, sha string) (*core.ScanReport, error) {
+// ScanDir looks at a checkout: folders first, then each Compose file, then the
+// .env files. Their values are sealed with seal; with a nil seal the .env
+// files are left out, because a value must never be stored in clear.
+func ScanDir(ctx context.Context, dir, sha string, seal core.Sealer) (*core.ScanReport, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, err
@@ -206,6 +208,11 @@ func ScanDir(ctx context.Context, dir, sha string) (*core.ScanReport, error) {
 	report := &core.ScanReport{CommitSHA: sha, Services: res.Services, ComposeFiles: []core.ComposeScan{}, Config: res.Config}
 	if report.Services == nil {
 		report.Services = []core.Proposal{}
+	}
+	if seal != nil {
+		if report.EnvFiles, err = sealedEnvFiles(root.FS(), seal); err != nil {
+			return nil, err
+		}
 	}
 	for _, file := range res.ComposeFiles {
 		cs := core.ComposeScan{Path: file, Services: []core.Proposal{}, Problems: []string{}}
