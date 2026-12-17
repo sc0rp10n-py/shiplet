@@ -4,7 +4,6 @@ import { Check } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Notice, PageHeader } from "@/components/ui/misc";
-import { isAdmin, useMe } from "@/lib/access";
 import { defaultMainService, slugify } from "@/lib/addresses";
 import { api, ApiError } from "@/lib/api";
 import { cleanService } from "@/lib/labels";
@@ -23,16 +22,6 @@ const STEPS = ["Repository", "Services", "Values", "Deploy"];
 const initial: Draft = { repo: null, source: null, vars: [], slug: null, branch: null, buildMode: "server", main: null, deploy: true };
 
 export function ImportPage() {
-  const me = useMe();
-  // The server refuses imports from anyone else. This only avoids showing a wizard that cannot finish.
-  if (!isAdmin(me)) {
-    return (
-      <>
-        <PageHeader title="Import a repository" />
-        <Notice tone="info" title="Only admins can import repositories">Ask an admin to import it for you. Once it is a project, you can deploy and edit it here.</Notice>
-      </>
-    );
-  }
   return <Wizard />;
 }
 
