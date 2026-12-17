@@ -89,6 +89,28 @@ up in the browser, so never put a secret there.
 runs once per deploy, before the new version gets traffic. A rollback does not
 undo it.
 
+## Domains
+
+**Your own domain for a project.** Open the project, choose **Domains**, and
+add it, for example `shop.com` or `app.shop.com`. Set up DNS first: an A record
+that points at the server, or a CNAME to the project's automatic address. The
+domain works right away, and Caddy fetches its certificate (it retries if DNS
+is not ready yet).
+
+**The dashboard's address.** It is `shiplet.<your domain>` unless you set
+another one:
+
+1. Point the new name at the server, for example `deploy.example.com`.
+2. Set `DASHBOARD_HOST=deploy.example.com` in `.env` and run `make up`.
+3. On GitHub, open Settings → Developer settings → GitHub Apps → your Shiplet
+   app, and replace the old address in Homepage URL, Callback URL, Setup URL
+   and Webhook URL. Without this, login and push deploys stop working.
+
+**Changing the base domain later.** Point `*.newdomain.com` at the server, set
+`BASE_DOMAIN` in `.env`, run `make up`, and update the GitHub App as in step 3.
+New projects get addresses under the new domain. Existing projects keep their
+old automatic addresses; add new ones under **Domains**.
+
 ## Build in GitHub Actions
 
 Useful when the server is small. In the project's settings, switch builds to
