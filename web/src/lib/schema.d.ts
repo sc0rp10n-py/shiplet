@@ -1795,6 +1795,12 @@ export interface components {
                 /** @description Blocked options */
                 problems: string[];
             }[];
+            /** @description Present when the repo has a shiplet.json. Its services replace the detected ones. */
+            config?: {
+                path: string;
+                /** @description The Compose file the config picks */
+                compose: string;
+            };
         };
         Proposal: {
             service: components["schemas"]["ServiceInput"];

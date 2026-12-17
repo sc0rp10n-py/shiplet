@@ -1,0 +1,66 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/sc0rp10n-py/shiplet/main/schema/shiplet.schema.json",
+  "title": "shiplet.json",
+  "description": "Tells Shiplet how to run a repo when it is imported. Use either \"services\" or \"compose\".",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "compose": {
+      "type": "string",
+      "description": "Repo-relative path of the Compose file to deploy. Shiplet reads the services from it."
+    },
+    "services": {
+      "type": "array",
+      "minItems": 1,
+      "description": "The services to run. Replaces what Shiplet would detect on its own.",
+      "items": { "$ref": "#/definitions/service" }
+    }
+  },
+  "oneOf": [{ "required": ["compose"] }, { "required": ["services"] }],
+  "definitions": {
+    "service": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9]([a-z0-9-]{0,28}[a-z0-9])?$",
+          "not": { "pattern": "--|-(blue|green)$" },
+          "description": "Used in addresses and logs, for example web or api."
+        },
+        "type": {
+          "enum": ["web", "worker", "job", "data"],
+          "description": "web: public site or API (needs a port). worker: always running, no port. job: runs on a schedule. data: database from Compose. Default: what was detected, else web."
+        },
+        "framework": {
+          "enum": ["nextjs", "react", "flask", "fastapi", "fastify", "node", "python", "dockerfile", "image"],
+          "description": "Picks the Dockerfile template. Use dockerfile when the repo has its own. Needed unless Shiplet detects the app in root."
+        },
+        "root": { "type": "string", "description": "Folder of the service, relative to the repo root. Default \".\"." },
+        "context": { "type": "string", "description": "Docker build context. Default: root. Use the repo root for workspaces." },
+        "dockerfile": { "type": "string", "description": "Repo-relative path. Only with framework \"dockerfile\"." },
+        "buildCommand": { "type": "string", "description": "Default: the template's own." },
+        "startCommand": { "type": "string", "description": "Default: the template's own. For a job, the command to run." },
+        "releaseCommand": { "type": "string", "description": "Runs once before each new version gets traffic, for example migrations." },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "description": "The port the app listens on inside its container (also passed as $PORT). Required for web."
+        },
+        "healthPath": { "type": "string", "pattern": "^/\\S*$", "description": "Must answer 200 before traffic switches. Default \"/\"." },
+        "schedule": { "type": "string", "description": "5-field cron expression. Jobs only." },
+        "watchPaths": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Repo-relative prefixes. The service is rebuilt only when files under them change."
+        },
+        "memoryMb": { "type": "integer", "minimum": 32 },
+        "cpus": { "type": "number", "minimum": 0.1 }
+      }
+    }
+  }
+}

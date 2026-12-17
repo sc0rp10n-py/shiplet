@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/sc0rp10n-py/shiplet/internal/core"
@@ -50,7 +51,36 @@ func Scan(fsys fs.FS) (core.ScanResult, error) {
 		}
 		res.Services = append(res.Services, core.Proposal{Service: c.svc, Notes: notes})
 	}
+	cfg, err := readConfig(fsys)
+	if err != nil {
+		return core.ScanResult{}, err
+	}
+	if cfg != nil {
+		if err := s.useConfig(cfg, &res); err != nil {
+			return core.ScanResult{}, err
+		}
+	}
 	return res, nil
+}
+
+// useConfig lets shiplet.json decide: its services replace the detected ones,
+// or its Compose file is the one to import.
+func (s *scanner) useConfig(cfg *config, res *core.ScanResult) error {
+	res.Config = &core.ConfigInfo{Path: core.ConfigFileName}
+	if cfg.Compose != "" {
+		file := path.Clean(cfg.Compose)
+		if !slices.Contains(res.ComposeFiles, file) {
+			return fmt.Errorf("%s: compose file %q was not found in the repo", core.ConfigFileName, cfg.Compose)
+		}
+		res.Config.Compose = file
+		return nil
+	}
+	list, err := applyConfig(cfg, res.Services)
+	if err != nil {
+		return err
+	}
+	res.Services = list
+	return nil
 }
 
 // walk handles one folder: compose files, a service match, and sub folders.

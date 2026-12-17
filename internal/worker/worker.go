@@ -203,7 +203,7 @@ func ScanDir(ctx context.Context, dir, sha string) (*core.ScanReport, error) {
 	if err != nil {
 		return nil, err
 	}
-	report := &core.ScanReport{CommitSHA: sha, Services: res.Services, ComposeFiles: []core.ComposeScan{}}
+	report := &core.ScanReport{CommitSHA: sha, Services: res.Services, ComposeFiles: []core.ComposeScan{}, Config: res.Config}
 	if report.Services == nil {
 		report.Services = []core.Proposal{}
 	}

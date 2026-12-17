@@ -122,6 +122,7 @@ type scanResultView struct {
 	CommitSHA    string            `json:"commitSha"`
 	Services     []proposalView    `json:"services"`
 	ComposeFiles []composeScanView `json:"composeFiles"`
+	Config       *core.ConfigInfo  `json:"config,omitempty"`
 }
 
 func proposals(in []core.Proposal) []proposalView {
@@ -152,7 +153,7 @@ func (a *API) getScan(w http.ResponseWriter, r *http.Request) {
 		Result *scanResultView `json:"result,omitempty"`
 	}{Status: sc.Status, Error: sc.Error}
 	if sc.Result != nil {
-		res := &scanResultView{CommitSHA: sc.Result.CommitSHA, Services: proposals(sc.Result.Services),
+		res := &scanResultView{CommitSHA: sc.Result.CommitSHA, Services: proposals(sc.Result.Services), Config: sc.Result.Config,
 			ComposeFiles: make([]composeScanView, 0, len(sc.Result.ComposeFiles))}
 		for _, cf := range sc.Result.ComposeFiles {
 			res.ComposeFiles = append(res.ComposeFiles, composeScanView{Path: cf.Path, Services: proposals(cf.Services), Problems: nonNil(cf.Problems)})

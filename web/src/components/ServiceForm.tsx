@@ -47,7 +47,7 @@ export function ServiceForm({
         <Field label="Folder" error={errors.root} hint="Where the service lives in the repo">
           {(p) => <Input {...p} value={text("root")} onChange={(e) => set("root", e.target.value)} placeholder="." className="mono" spellCheck={false} />}
         </Field>
-        <Field label="Port" error={errors.port} hint={isWeb ? "The port it listens on" : "Only if it listens on one"}>
+        <Field label="Port" error={errors.port} hint={isWeb ? "Inside its container. Projects never clash on ports" : "Only if it listens on one"}>
           {(p) => <Input {...p} type="number" inputMode="numeric" min={1} max={65535} value={value.port || ""} onChange={(e) => set("port", num(e.target.value))} className="mono" />}
         </Field>
         {isJob ? (

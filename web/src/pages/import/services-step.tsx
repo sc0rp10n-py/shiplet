@@ -5,13 +5,14 @@ import { Button } from "@/components/ui/button";
 import { Badge, Notice, Skeleton } from "@/components/ui/misc";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { frameworkLabel, typeShort } from "@/lib/labels";
-import type { Scan } from "@/lib/types";
+import type { Scan, ScanResult } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { newKey, type DraftService, type ScanDraft, type ServiceErrors } from "./draft";
 
 interface Props {
   scan: Scan | undefined;
   draft: ScanDraft | null;
+  config: ScanResult["config"];
   source: string;
   errors: ServiceErrors;
   onSource: (path: string) => void;
@@ -19,7 +20,7 @@ interface Props {
   onRescan: () => void;
 }
 
-export function ServicesStep({ scan, draft, source, errors, onSource, onServices, onRescan }: Props) {
+export function ServicesStep({ scan, draft, config, source, errors, onSource, onServices, onRescan }: Props) {
   const [open, setOpen] = useState<Record<string, boolean>>({});
 
   if (!scan || scan.status === "pending" || (scan.status === "done" && !draft)) {
@@ -45,6 +46,13 @@ export function ServicesStep({ scan, draft, source, errors, onSource, onServices
 
   return (
     <div className="flex flex-col gap-4">
+      {config && (
+        <Notice tone="info" title={<>Using <span className="font-mono">{config.path}</span> from the repository</>}>
+          {config.compose
+            ? <>It picks <span className="font-mono">{config.compose}</span>. You can still change the services before you continue.</>
+            : "The services below come from that file. You can still change them here before you continue."}
+        </Notice>
+      )}
       {draft.composeFiles.length > 0 && (
         <fieldset className="rounded-lg border border-border bg-card p-4 shadow-xs">
           <legend className="px-1 text-[13px] font-semibold">Where should the services come from?</legend>

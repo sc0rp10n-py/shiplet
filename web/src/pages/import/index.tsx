@@ -20,7 +20,7 @@ import { ValuesStep } from "./values-step";
 const route = getRouteApi("/import");
 const STEPS = ["Repository", "Services", "Values", "Deploy"];
 
-const initial: Draft = { repo: null, source: "", vars: [], slug: null, branch: null, buildMode: "server", main: null, deploy: true };
+const initial: Draft = { repo: null, source: null, vars: [], slug: null, branch: null, buildMode: "server", main: null, deploy: true };
 
 export function ImportPage() {
   const me = useMe();
@@ -62,7 +62,8 @@ function Wizard() {
   const derived = useMemo(() => (result ? draftFromScan(result) : null), [result]);
   const draft = edits && result && edits.commitSha === result.commitSha ? edits : derived;
 
-  const compose = draft?.composeFiles.find((c) => c.path === d.source);
+  const source = d.source ?? result?.config?.compose ?? "";
+  const compose = draft?.composeFiles.find((c) => c.path === source);
   const active: DraftService[] = draft ? (compose ? compose.services : draft.services) : [];
   const errors = validateServices(active);
   const inputs = active.map((s) => s.input);
@@ -151,7 +152,7 @@ function Wizard() {
       <div className="min-h-64">
         {step === 0 && <RepoStep selected={repo} onSelect={selectRepo} />}
         {step === 1 && (
-          <ServicesStep scan={scanQ.data} draft={draft} source={d.source} errors={errors} onSource={(path) => patch({ source: path, main: null })} onServices={setServices} onRescan={rescan} />
+          <ServicesStep scan={scanQ.data} draft={draft} config={result?.config} source={source} errors={errors} onSource={(path) => patch({ source: path, main: null })} onServices={setServices} onRescan={rescan} />
         )}
         {step === 2 && <ValuesStep services={inputs.map((s) => s.name)} vars={liveVars} onChange={(vars) => patch({ vars })} />}
         {step === 3 && repo && (

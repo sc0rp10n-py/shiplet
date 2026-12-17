@@ -364,6 +364,13 @@ components:
               path: { type: string }
               services: { type: array, items: { $ref: "#/components/schemas/Proposal" } }
               problems: { type: array, items: { type: string }, description: Blocked options, or why the file cannot be read }
+        config:
+          type: object
+          description: Present when the repo has a shiplet.json. Its services replace the detected ones.
+          required: [path, compose]
+          properties:
+            path: { type: string }
+            compose: { type: string, description: The Compose file the config picks, or "" when it lists services }
     Proposal:
       type: object
       required: [service, notes]

@@ -71,6 +71,36 @@ owner. Nobody else can log in with GitHub; add other people under **People**.
 Your app must listen on `0.0.0.0` and on the port in `$PORT`. The templates
 take care of that.
 
+**`shiplet.json`.** Put this file in the repo root and Shiplet uses it at
+import instead of guessing: services, folders, ports, commands, schedules, or
+just the Compose file to deploy. You can still change everything on the import
+page.
+
+```json
+{
+  "$schema": "https://raw.githubusercontent.com/sc0rp10n-py/shiplet/main/schema/shiplet.schema.json",
+  "services": [
+    { "name": "web", "root": "frontend", "framework": "nextjs", "port": 3000 },
+    { "name": "api", "root": "backend", "framework": "fastapi", "port": 8000, "healthPath": "/health" }
+  ]
+}
+```
+
+Use either `services` or `compose` (`{ "compose": "compose.prod.yaml" }`), not
+both. Mistakes such as an unknown field make the scan fail with a message
+instead of being ignored. Values and secrets never go in this file. To have
+your coding agent write it for you, install the skill:
+
+```bash
+npx skills add sc0rp10n-py/shiplet --skill shiplet-config
+```
+
+or copy [skills/shiplet-config](skills/shiplet-config) into `~/.claude/skills/`
+(or your project's `.claude/skills/`), then ask: "add a shiplet config".
+
+Ports are the container's own, so projects never clash on them: Shiplet gives
+each web service its own loopback port and Caddy routes the domain to it.
+
 **Addresses.** The main web service gets `myapp.example.com`, others
 `myapp-api.example.com`, and dev `myapp-dev.example.com`. You can add your own
 domains, or put a service on a path such as `/api/*`.
@@ -195,7 +225,8 @@ make test-stack CADDY_DIR=../caddy # the whole app there, with a fake GitHub
 | `cmd/shiplet` | Commands: `web`, `worker`, `backup` and so on |
 | `internal/rollout` | Deploy, swap, undo, recover |
 | `internal/compose` | Compose rendering and safety rules |
-| `internal/scan`, `templates` | Detecting frameworks, and their Dockerfiles |
+| `internal/scan`, `templates` | Detecting frameworks, reading `shiplet.json`, and the Dockerfiles |
+| `skills`, `schema` | The `shiplet-config` agent skill and the JSON schema of `shiplet.json` |
 | `internal/auth`, `internal/github` | Login, GitHub App, webhooks |
 | `internal/ci`, `action` | GitHub Actions builds |
 | `web` | Dashboard |

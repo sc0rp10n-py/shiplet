@@ -13,6 +13,20 @@ type ScanResult struct {
 	Services  []Proposal `json:"services"`
 	// ComposeFiles are repo-relative paths, most likely production file first.
 	ComposeFiles []string `json:"composeFiles"`
+	// Config is set when the repo has a shiplet.json.
+	Config *ConfigInfo `json:"config,omitempty"`
+}
+
+// ConfigFileName is the file in the repo root that tells Shiplet how to run
+// the project.
+const ConfigFileName = "shiplet.json"
+
+// ConfigInfo says that a repo brought its own settings.
+type ConfigInfo struct {
+	Path string `json:"path"`
+	// Compose is the Compose file the config picks, or "" when it lists
+	// services itself.
+	Compose string `json:"compose"`
 }
 
 // ScanReport is what the dashboard gets: the folders, plus what each Compose
@@ -21,6 +35,7 @@ type ScanReport struct {
 	CommitSHA    string        `json:"commitSha"`
 	Services     []Proposal    `json:"services"`
 	ComposeFiles []ComposeScan `json:"composeFiles"`
+	Config       *ConfigInfo   `json:"config,omitempty"`
 }
 
 // ComposeScan is one Compose file of the repo.

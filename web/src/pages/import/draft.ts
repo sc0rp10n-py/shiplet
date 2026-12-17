@@ -26,8 +26,8 @@ export interface StagedVar {
 }
 export interface Draft {
   repo: Repo | null;
-  /** "" means the services Shiplet found. Otherwise the path of a Compose file. */
-  source: string;
+  /** "" means the services Shiplet found, otherwise the path of a Compose file. null means not chosen yet: follow shiplet.json, else the services found. */
+  source: string | null;
   vars: StagedVar[];
   /** null means "derive from the repository". */
   slug: string | null;
