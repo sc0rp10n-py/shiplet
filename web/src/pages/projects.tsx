@@ -5,7 +5,6 @@ import { DataTable, SortableHeader } from "@/components/DataTable";
 import { StatusBadge } from "@/components/status";
 import { buttonVariants } from "@/components/ui/button";
 import { Badge, EmptyState, ErrorState, PageHeader, Panel, PanelHead, Time } from "@/components/ui/misc";
-import { isAdmin, useMe } from "@/lib/access";
 import { primaryRoute, routeUrl } from "@/lib/env";
 import { firstLine, shortSha } from "@/lib/format";
 import { projectsQuery, reposQuery } from "@/lib/queries";
@@ -25,12 +24,9 @@ function envText(env: Environment | undefined): string {
 }
 
 export function ProjectsPage() {
-  const me = useMe();
-  const admin = isAdmin(me);
   const navigate = useNavigate();
   const projects = useQuery(projectsQuery);
-  // Only admins can import, so only they need the list of repositories.
-  const repos = useQuery({ ...reposQuery, enabled: admin });
+  const repos = useQuery(reposQuery);
   const notImported = (repos.data?.repos ?? []).filter((r) => r.projects.length === 0 && !r.archived);
 
   const columns: ColumnDef<Project>[] = [
@@ -89,11 +85,9 @@ export function ProjectsPage() {
   return (
     <>
       <PageHeader title="Projects" sub={projects.data ? `${projects.data.length} ${projects.data.length === 1 ? "project" : "projects"}` : undefined}>
-        {admin && (
-          <Link to="/import" className={buttonVariants({ size: "sm" })}>
-            <Plus aria-hidden /> Import
-          </Link>
-        )}
+        <Link to="/import" className={buttonVariants({ size: "sm" })}>
+          <Plus aria-hidden /> Import
+        </Link>
       </PageHeader>
 
       {projects.isError ? (
@@ -109,21 +103,17 @@ export function ProjectsPage() {
           getRowId={(p) => p.slug}
           onRowClick={(p) => void navigate({ to: "/p/$slug", params: { slug: p.slug } })}
           empty={
-            admin ? (
-              <EmptyState
-                title="No projects yet"
-                action={<Link to="/import" className={buttonVariants()}>Import your first repository</Link>}
-              >
-                Pick a repository and Shiplet will find the services in it, set up an address, and deploy on every push.
-              </EmptyState>
-            ) : (
-              <EmptyState title="You have no projects yet">Ask an admin to give you access to a project. It will show up here.</EmptyState>
-            )
+            <EmptyState
+              title="No projects yet"
+              action={<Link to="/import" className={buttonVariants()}>Import your first repository</Link>}
+            >
+              Pick a repository and Shiplet will find the services in it, set up an address, and deploy on every push.
+            </EmptyState>
           }
         />
       )}
 
-      {admin && notImported.length > 0 && (
+      {notImported.length > 0 && (
         <section className="mt-8" aria-labelledby="not-imported">
           <Panel>
             <PanelHead id="not-imported" title="Not imported">

@@ -111,7 +111,7 @@ paths:
   # ------------------------------------------------------------ repos
   /repos:
     get:
-      summary: Admin only. Repositories the app can read, newest push first.
+      summary: Repositories the app can read, newest push first. Project names are listed only for projects the caller may see.
       responses:
         "200":
           content:
@@ -123,14 +123,14 @@ paths:
                   repos: { type: array, items: { $ref: "#/components/schemas/Repo" } }
                   syncing: { type: boolean }
                   installUrl: { type: string, description: GitHub page to add or remove repositories }
-  /repos/sync: { post: { summary: Admin only., responses: { "202": {} } } }
+  /repos/sync: { post: { summary: Ask for a new sync of the repositories., responses: { "202": {} } } }
   /repos/{repoId}/scan:
     post:
-      summary: Admin only. Start a scan. Poll with GET.
+      summary: Start a scan. Poll with GET.
       requestBody: { content: { application/json: { schema: { type: object, properties: { branch: { type: string } } } } } }
       responses: { "202": {} }
     get:
-      summary: Admin only.
+      summary: The result of the scan.
       parameters: [{ in: query, name: branch, schema: { type: string } }]
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/Scan" } } } }
@@ -142,7 +142,7 @@ paths:
       responses:
         "200": { content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ProjectSummary" } } } } }
     post:
-      summary: Admin only. Import a repo. Deploys prod unless `deploy` is false or the project builds with Actions.
+      summary: Import a repo. A developer limited to some projects is assigned the new one. Deploys prod unless `deploy` is false or the project builds with Actions.
       requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/ProjectCreate" } } } }
       responses:
         "201": { content: { application/json: { schema: { $ref: "#/components/schemas/ProjectDetail" } } } }

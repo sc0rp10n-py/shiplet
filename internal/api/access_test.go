@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"testing"
 
 	"github.com/sc0rp10n-py/shiplet/internal/core"
 	"github.com/sc0rp10n-py/shiplet/internal/rollout"
+	"github.com/sc0rp10n-py/shiplet/internal/store"
 	"github.com/sc0rp10n-py/shiplet/internal/worker"
 )
 
@@ -69,11 +71,6 @@ func principals(a, b projectView) map[string]core.Principal {
 func TestAdminOnlyRoutes(t *testing.T) {
 	x := newAccessEnv(t)
 	routes := []struct{ method, path string }{
-		{"GET", "/api/repos"},
-		{"POST", "/api/repos/sync"},
-		{"POST", "/api/repos/1/scan"},
-		{"GET", "/api/repos/1/scan"},
-		{"POST", "/api/projects"},
 		{"DELETE", "/api/projects/alpha"},
 		{"POST", "/api/server/cleanup"},
 	}
@@ -98,6 +95,83 @@ func TestAdminOnlyRoutes(t *testing.T) {
 	// Nothing was deleted or queued by the developers.
 	if n := len(x.tasksOf(core.TaskCleanup)); n != 1 {
 		t.Errorf("%d cleanup tasks, want 1 (admin and owner share one lock)", n)
+	}
+}
+
+// Importing is open to developers, including ones limited to assigned
+// projects. The developer gets the project they import and nothing else.
+func TestDevelopersCanImport(t *testing.T) {
+	x := newAccessEnv(t)
+	for who, p := range principals(x.a, x.b) {
+		for _, rt := range []struct{ method, path string }{
+			{"GET", "/api/repos"},
+			{"POST", "/api/repos/sync"},
+			{"POST", "/api/repos/1/scan"},
+			{"GET", "/api/repos/1/scan"},
+		} {
+			code, _ := x.callAs(&p, rt.method, rt.path, nil)
+			if code == http.StatusForbidden || code == http.StatusUnauthorized {
+				t.Errorf("%s %s %s: status %d, want it to pass the guard", who, rt.method, rt.path, code)
+			}
+		}
+	}
+
+	ctx := t.Context()
+	u, err := x.store.CreateUser(ctx, store.User{Username: "dee", Role: core.RoleDeveloper, ProjectIDs: []int64{x.a.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dev := u.Principal()
+	body := map[string]any{"repoId": 1, "slug": "gamma", "buildMode": "server", "deploy": false,
+		"services": []map[string]any{webSvc("web")}}
+	var created projectView
+	code, raw := x.callAs(&dev, "POST", "/api/projects", body)
+	if code != http.StatusCreated || json.Unmarshal(raw, &created) != nil {
+		t.Fatalf("POST /api/projects as developer: %d %s", code, raw)
+	}
+
+	// The next request reads the user again, so the new project is theirs.
+	u, err = x.store.GetUser(ctx, u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dev = u.Principal()
+	if !dev.CanProject(created.ID) || !dev.CanProject(x.a.ID) || dev.CanProject(x.b.ID) {
+		t.Fatalf("access after import: %v (gamma %d, alpha %d, beta %d)", dev.ProjectIDs, created.ID, x.a.ID, x.b.ID)
+	}
+	if code, _ := x.callAs(&dev, "GET", "/api/projects/gamma", nil); code != http.StatusOK {
+		t.Errorf("GET gamma: %d", code)
+	}
+	if code, _ := x.callAs(&dev, "GET", "/api/projects/beta", nil); code != http.StatusNotFound {
+		t.Errorf("GET beta: %d, want 404", code)
+	}
+
+	// A developer who can already see everything is not assigned anything. The
+	// store has no such user, so an assignment would fail the request.
+	all := principals(x.a, x.b)["dev-all"]
+	body["slug"] = "delta"
+	if code, raw := x.callAs(&all, "POST", "/api/projects", body); code != http.StatusCreated {
+		t.Fatalf("POST as dev-all: %d %s", code, raw)
+	}
+
+	// The repo list names only the projects the caller can use.
+	var list struct {
+		Repos []repoView `json:"repos"`
+	}
+	slugsFor := func(p core.Principal) []string {
+		code, raw := x.callAs(&p, "GET", "/api/repos", nil)
+		if code != http.StatusOK || json.Unmarshal(raw, &list) != nil || len(list.Repos) != 1 {
+			t.Fatalf("GET /api/repos: %d %s", code, raw)
+		}
+		return list.Repos[0].Projects
+	}
+	got := slugsFor(dev)
+	slices.Sort(got)
+	if len(got) != 2 || got[0] != "alpha" || got[1] != "gamma" {
+		t.Errorf("scoped developer sees %v, want [alpha gamma]", got)
+	}
+	if all := slugsFor(principals(x.a, x.b)["owner"]); len(all) != 4 {
+		t.Errorf("owner sees %v, want all four projects", all)
 	}
 }
 
