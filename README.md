@@ -159,8 +159,8 @@ The owner and admins can add people under **People**. Each person gets a role:
 
 | Role | Can |
 |---|---|
-| Admin | Everything: import repos, delete projects, clean up the server, add and remove people |
-| Developer | Deploy, roll back, run jobs, read logs, and change values, services and domains, in every project or only the ones you pick. Cannot import, delete projects or manage people |
+| Admin | Everything: delete projects, clean up the server, add and remove people, plus all a developer can do |
+| Developer | Import repos, deploy, roll back, run jobs, read logs, and change values, services and domains, in every project or only the ones you pick. A developer limited to some projects gets each project they import. Cannot delete projects, clean up the server or manage people |
 
 Adding someone gives you a one-time invite link, valid for 7 days. Send it to
 them; they open it and choose a password. If they lose the link or forget the

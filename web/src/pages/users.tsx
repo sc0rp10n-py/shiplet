@@ -271,7 +271,7 @@ function PersonDialog({ user, projects, onClose, onLink }: { user?: User; projec
           <fieldset className="flex flex-col gap-2">
             <legend className="mb-1 text-sm font-medium">Role</legend>
             <RadioGroup value={role} onValueChange={(v) => setRole(v as "admin" | "developer")} aria-label="Role" className="gap-3">
-              <RadioItem value="developer" label="Developer" hint="Can deploy, change settings and values, and read logs. Cannot delete projects, import repositories, clean up the server or manage people." />
+              <RadioItem value="developer" label="Developer" hint="Can deploy, change settings and values, and read logs. Can import repositories. Cannot delete projects, clean up the server or manage people." />
               <RadioItem value="admin" label="Admin" hint="Can do everything, including managing other people." />
             </RadioGroup>
             {fieldErr("role") && <p className="text-xs text-destructive">{fieldErr("role")}</p>}

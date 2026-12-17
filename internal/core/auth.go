@@ -14,9 +14,10 @@ const (
 	RoleOwner Role = "owner"
 	// RoleAdmin may do everything the owner can, including managing people.
 	RoleAdmin Role = "admin"
-	// RoleDeveloper may deploy and edit projects, either all of them or the
-	// ones assigned. Developers cannot import repos, delete projects, clean up
-	// the server or manage people.
+	// RoleDeveloper may import repos, and deploy and edit projects, either all
+	// of them or the ones assigned. A developer who is limited to assigned
+	// projects is assigned each project they import. Developers cannot delete
+	// projects, clean up the server or manage people.
 	RoleDeveloper Role = "developer"
 )
 
@@ -35,8 +36,8 @@ type Principal struct {
 	GitHubID    int64   // 0 for password users
 }
 
-// CanAdmin reports whether p may import, delete projects, clean up the
-// server and manage people.
+// CanAdmin reports whether p may delete projects, clean up the server and
+// manage people. Importing a repo does not need it.
 func (p Principal) CanAdmin() bool { return p.Role == RoleOwner || p.Role == RoleAdmin }
 
 // CanProject reports whether p may see and change the project.

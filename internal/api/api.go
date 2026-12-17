@@ -126,13 +126,14 @@ func (a *API) Routes(mux *http.ServeMux, protect func(http.Handler) http.Handler
 	h := func(pattern string, class perm, fn http.HandlerFunc) {
 		mux.Handle(pattern, protect(a.guard(class, fn)))
 	}
-	h("GET /api/repos", permAdmin, a.listRepos)
-	h("POST /api/repos/sync", permAdmin, a.syncRepos)
-	h("POST /api/repos/{repoId}/scan", permAdmin, a.startScan)
-	h("GET /api/repos/{repoId}/scan", permAdmin, a.getScan)
+	// Importing is open to every logged-in user, developers included.
+	h("GET /api/repos", permAny, a.listRepos)
+	h("POST /api/repos/sync", permAny, a.syncRepos)
+	h("POST /api/repos/{repoId}/scan", permAny, a.startScan)
+	h("GET /api/repos/{repoId}/scan", permAny, a.getScan)
 
 	h("GET /api/projects", permAny, a.listProjects)
-	h("POST /api/projects", permAdmin, a.createProject)
+	h("POST /api/projects", permAny, a.createProject)
 	h("GET /api/projects/{slug}", permProject, a.getProject)
 	h("PATCH /api/projects/{slug}", permProject, a.patchProject)
 	h("DELETE /api/projects/{slug}", permAdmin, a.deleteProject)

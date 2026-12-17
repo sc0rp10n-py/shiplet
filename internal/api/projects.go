@@ -221,6 +221,10 @@ func (a *API) createProject(w http.ResponseWriter, r *http.Request) {
 		Slug: in.Slug, RepoID: repo.ID, RepoFullName: repo.FullName, DefaultBranch: branch,
 		BuildMode: mode, ComposeFile: in.ComposeFile, Services: services,
 	}
+	// A developer limited to assigned projects gets the one they import.
+	if me, ok := core.PrincipalFrom(ctx); ok && !me.SeesAllProjects() {
+		np.GrantUserID = me.UserID
+	}
 	for _, h := range hosts {
 		np.Routes = append(np.Routes, store.NewRoute{Env: h.env, Service: h.service, Host: h.host})
 	}
