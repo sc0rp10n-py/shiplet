@@ -103,6 +103,20 @@ func TestStatus(t *testing.T) {
 	}
 }
 
+func TestStatusAsksAgainWhenAContainerStopsDuringStats(t *testing.T) {
+	c, r, _ := newCollectorRig(t)
+	r.docker.containers = []fakeContainer{{id: "aaa", state: "running", project: "app", env: "prod", service: "api"}}
+	r.docker.stats = `{"ID":"aaa","CPUPerc":"1.00%","MemUsage":"1GiB / 2GiB"}`
+	r.docker.statsFail = 1
+	s, err := c.Status(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Services) != 1 || s.Services[0].Memory != 1<<30 || r.docker.statsCalls != 2 {
+		t.Errorf("services = %+v, stats calls = %d", s.Services, r.docker.statsCalls)
+	}
+}
+
 func TestStatusReturnsPartialResultsWhenASourceFails(t *testing.T) {
 	c, r, proxy := newCollectorRig(t)
 	proxy.err = errors.New("caddy admin down")

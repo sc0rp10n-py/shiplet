@@ -38,6 +38,7 @@ type fakeDocker struct {
 	buildx     string // output of "buildx du"
 	stats      string // output of "stats"
 	statsCalls int
+	statsFail  int // fail this many "stats" calls first, like a container that just stopped
 	calls      [][]string
 }
 
@@ -85,6 +86,9 @@ func (f *fakeDocker) Output(ctx context.Context, args ...string) (string, error)
 		return f.buildx, nil
 	case "stats":
 		f.statsCalls++
+		if f.statsCalls <= f.statsFail {
+			return "", errors.New("docker stats: exit status 1: EOF")
+		}
 		return f.stats, nil
 	}
 	return "", fmt.Errorf("fake docker: unexpected command %v", args)
@@ -139,7 +143,11 @@ func (f *fakeDocker) image(args []string) (string, error) {
 func (f *fakeDocker) ps(args []string) (string, error) {
 	var lines []string
 	for _, c := range f.containers {
-		if contains(args, "--filter") {
+		if contains(args, "-q") && contains(args, "--filter") {
+			if c.project != "" && c.state == "running" {
+				lines = append(lines, c.id)
+			}
+		} else if contains(args, "--filter") {
 			if c.project == "" {
 				continue
 			}

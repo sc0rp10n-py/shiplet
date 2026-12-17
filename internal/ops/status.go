@@ -255,6 +255,14 @@ func (c *Collector) containers(ctx context.Context) ([]worker.ServiceStatus, err
 		}
 	}
 	stats, statsErr := c.stats(ctx, running)
+	if statsErr != nil {
+		// A container stopped between the two calls, as during a deploy or a
+		// delete. Ask once more, for the ones still running.
+		out, err := c.docker.Output(ctx, "ps", "-q", "--no-trunc", "--filter", "label=shiplet.project", "--filter", "status=running")
+		if err == nil {
+			stats, statsErr = c.stats(ctx, strings.Fields(out))
+		}
+	}
 
 	result := make([]worker.ServiceStatus, 0, len(list))
 	for _, ci := range list {
