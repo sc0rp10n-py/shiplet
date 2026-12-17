@@ -23,6 +23,7 @@ type plan struct {
 	env      map[string]string // variables for ${...}: Shared plus PerSvc
 	fromFile bool              // false in generated mode
 	built    bool              // the image comes from a Shiplet build
+	shares   string            // service whose Shiplet build provides this image
 	build    *core.ComposeBuild
 	mounts   []mountInfo
 	writable bool
@@ -91,6 +92,7 @@ func (r *renderer) run(ctx context.Context) (core.RenderOutput, error) {
 	for _, p := range plans {
 		siblings[p.svc.Name] = true
 	}
+	r.linkSharedImages(plans)
 	for _, p := range plans {
 		if err := r.analyze(p, siblings); err != nil {
 			return core.RenderOutput{}, err
@@ -346,6 +348,27 @@ func (r *renderer) check(p *plan, siblings map[string]bool) *checker {
 	}
 	r.checkRefs(c, p)
 	return c
+}
+
+// linkSharedImages points a service that only names an image at the service
+// whose build produces that image. Only services that Shiplet does not build
+// itself are linked, and only to a service this project builds.
+func (r *renderer) linkSharedImages(plans []*plan) {
+	if r.base == nil {
+		return
+	}
+	cs := map[string]types.ServiceConfig{}
+	byName := map[string]*plan{}
+	for _, p := range plans {
+		cs[p.svc.Name] = p.cs
+		byName[p.svc.Name] = p
+	}
+	for name, builder := range sharedImages(cs) {
+		p, b := byName[name], byName[builder]
+		if p.svc.Framework == core.FrameworkImage && b.svc.Framework != core.FrameworkImage {
+			p.shares = builder
+		}
+	}
 }
 
 // analyze checks one service against the policy and works out its strategy.

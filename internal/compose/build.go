@@ -19,7 +19,10 @@ func (r *renderer) analyzeBuild(c *checker, p *plan) error {
 	if p.built && r.in.Images[name] == "" {
 		return fmt.Errorf("service %q is built but has no image", name)
 	}
-	if !p.built && r.in.Images[name] == "" && p.cs.Image == "" {
+	if p.shares != "" && r.in.Images[p.shares] == "" {
+		return fmt.Errorf("service %q uses the image built by %q, which has no image", name, p.shares)
+	}
+	if !p.built && p.shares == "" && r.in.Images[name] == "" && p.cs.Image == "" {
 		return fmt.Errorf("service %q has no image", name)
 	}
 	if b == nil || !p.fromFile {
