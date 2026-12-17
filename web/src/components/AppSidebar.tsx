@@ -98,16 +98,14 @@ export function AppSidebar({ user }: { user: StateUser | undefined }) {
           <SidebarGroupLabel>Manage</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
-              {admin && (
-                <SidebarMenuItem>
-                  <SidebarMenuButton asChild isActive={path.startsWith("/import")} tooltip="Import">
-                    <Link to="/import" onClick={closeMobile}>
-                      <Download aria-hidden />
-                      <span>Import</span>
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              )}
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild isActive={path.startsWith("/import")} tooltip="Import">
+                  <Link to="/import" onClick={closeMobile}>
+                    <Download aria-hidden />
+                    <span>Import</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
               <SidebarMenuItem>
                 <SidebarMenuButton asChild isActive={path.startsWith("/server")} tooltip="Server">
                   <Link to="/server" onClick={closeMobile}>

@@ -30,8 +30,13 @@ func (a *API) listRepos(w http.ResponseWriter, r *http.Request) {
 		a.serverError(w, r, err)
 		return
 	}
+	// A scoped developer must not learn the names of projects they cannot use.
+	me, _ := core.PrincipalFrom(ctx)
 	slugs := map[int64][]string{}
 	for _, p := range projects {
+		if !me.CanProject(p.ID) {
+			continue
+		}
 		slugs[p.RepoID] = append(slugs[p.RepoID], p.Slug)
 	}
 	out := make([]repoView, 0, len(repos))

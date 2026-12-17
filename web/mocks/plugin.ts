@@ -571,7 +571,7 @@ export function mockApi(): Plugin {
   /** The same rules the server enforces: admin-only routes answer 403, and a project you cannot see answers 404. */
   function authorize(method: string, api: string): Result | null {
     if (isAdmin()) return null;
-    const adminOnly = api.startsWith("/users") || api.startsWith("/repos") || api === "/server/cleanup" || (method === "POST" && api === "/projects") || (method === "DELETE" && /^\/projects\/[^/]+$/.test(api));
+    const adminOnly = api.startsWith("/users") || api === "/server/cleanup" || (method === "DELETE" && /^\/projects\/[^/]+$/.test(api));
     if (adminOnly) return fail(403, "Only admins can do that.");
     const slug = /^\/projects\/([^/]+)/.exec(api)?.[1];
     const dep = /^\/deployments\/(\d+)/.exec(api)?.[1];
