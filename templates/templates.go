@@ -202,7 +202,7 @@ func validate(tc core.Toolchain) error {
 	if tc.Port < 1 || tc.Port > 65535 {
 		return fmt.Errorf("port %d out of range", tc.Port)
 	}
-	for name, cmd := range map[string]string{"install": tc.InstallCommand, "build": tc.BuildCommand, "start": tc.StartCommand} {
+	for name, cmd := range map[string]string{"install": tc.InstallCommand, "generate": tc.Generate, "build": tc.BuildCommand, "start": tc.StartCommand} {
 		if len(cmd) > maxCommandLen {
 			return fmt.Errorf("%s command is too long", name)
 		}

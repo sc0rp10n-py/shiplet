@@ -286,13 +286,14 @@ func TestCommandsCannotBreakOut(t *testing.T) {
 		}
 		benign := builders[kind](fw)
 		benign.BuildCommand, benign.StartCommand, benign.InstallCommand = "make", "run", "install"
+		benign.Generate = "gen"
 		benign.OutputDir = "dist"
 		if fw == core.FrameworkNext {
 			benign.Standalone = true
 		}
 		want := strings.Join(instructions(render(t, benign)), " ")
 		for _, h := range hostile {
-			for _, field := range []string{"build", "start", "install"} {
+			for _, field := range []string{"build", "start", "install", "generate"} {
 				tc := benign
 				switch field {
 				case "build":
@@ -301,6 +302,8 @@ func TestCommandsCannotBreakOut(t *testing.T) {
 					tc.StartCommand = h
 				case "install":
 					tc.InstallCommand = h
+				case "generate":
+					tc.Generate = h
 				}
 				b, err := Dockerfile(tc)
 				if err != nil {
@@ -475,5 +478,37 @@ func TestDockerignore(t *testing.T) {
 		if !strings.Contains(got, w+"\n") {
 			t.Errorf("missing %s", w)
 		}
+	}
+}
+
+func TestRenderGenerateRunsAfterCopyBeforeBuild(t *testing.T) {
+	for _, fw := range []core.Framework{core.FrameworkNode, core.FrameworkFastify, core.FrameworkNext, core.FrameworkReact} {
+		tc := nodeTC(fw)
+		tc.StartCommand, tc.BuildCommand, tc.Generate = "node a.js", "npm run build", "prisma generate"
+		df := render(t, tc)
+		install := strings.Index(df, "npm ci")
+		copySrc := strings.Index(df, "COPY . /app/")
+		gen := strings.Index(df, "prisma generate")
+		build := strings.Index(df, "npm run build")
+		if !(install >= 0 && install < copySrc && copySrc < gen && gen < build) {
+			t.Errorf("%s: want install < copy < generate < build, got %d %d %d %d\n%s", fw, install, copySrc, gen, build, df)
+		}
+	}
+}
+
+func TestRenderGenerateWithoutBuild(t *testing.T) {
+	// Apps that run from source still need the generated client.
+	tc := nodeTC(core.FrameworkNode)
+	tc.StartCommand, tc.Generate = "npx tsx src/server.ts", "prisma generate"
+	if df := render(t, tc); !strings.Contains(df, "prisma generate") {
+		t.Errorf("no generate step:\n%s", df)
+	}
+}
+
+func TestRenderNoGenerateByDefault(t *testing.T) {
+	tc := nodeTC(core.FrameworkNode)
+	tc.StartCommand = "node a.js"
+	if df := render(t, tc); strings.Contains(df, "generate") {
+		t.Errorf("unexpected generate step:\n%s", df)
 	}
 }

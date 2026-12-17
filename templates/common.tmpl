@@ -16,6 +16,8 @@ COPY {{.Manifests}} ./
 {{if not .Workspace}}COPY . /app/
 {{end -}}
 WORKDIR {{.AppDir}}
+{{if .TC.Generate}}{{runBld .TC.Generate}}
+{{end -}}
 {{if .TC.BuildCommand}}{{runBld .TC.BuildCommand}}
 {{end -}}
 {{- end -}}
