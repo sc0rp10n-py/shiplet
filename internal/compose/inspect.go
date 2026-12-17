@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -53,6 +54,7 @@ func Inspect(ctx context.Context, checkoutDir, file string) ([]core.Proposal, []
 	for _, n := range names {
 		siblings[n] = true
 	}
+	shared := sharedImages(l.project.Services)
 	var proposals []core.Proposal
 	var vios []core.Violation
 	for _, name := range names {
@@ -61,6 +63,11 @@ func Inspect(ctx context.Context, checkoutDir, file string) ([]core.Proposal, []
 		c := r.check(p, siblings)
 		vios = append(vios, c.vios...)
 		prop, more := r.propose(root, name, cs, p.writable)
+		if b := shared[name]; b != "" {
+			prop.Notes = slices.DeleteFunc(prop.Notes, func(n string) bool { return strings.HasPrefix(n, "Uses the prebuilt image ") })
+			prop.Notes = append(prop.Notes, "Runs the image that "+b+" builds.")
+			sort.Strings(prop.Notes)
+		}
 		vios = append(vios, more...)
 		proposals = append(proposals, prop)
 	}

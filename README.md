@@ -118,7 +118,10 @@ domains, or put a service on a path such as `/api/*`.
 ports, sets limits, and refuses options that reach the host, such as
 `privileged` or the Docker socket. To allow one for a project you trust, edit
 `/etc/shiplet/policy.yml` on the server; see
-[policy.example.yml](policy.example.yml).
+[policy.example.yml](policy.example.yml). A service that only names an image
+which another service builds (`image: app-worker:latest` next to a `build:`
+that produces the same tag) runs that build instead of pulling the name from a
+registry.
 
 **Values.** They are encrypted and never shown again. Turn on "available at
 build" for those the build needs. Anything named `NEXT_PUBLIC_` or `VITE_` ends
