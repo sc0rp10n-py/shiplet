@@ -9,6 +9,9 @@ info:
     dashboard and a session cookie. 401 = log in, 404 = not found,
     409 = conflict, 422 = invalid input (see `fields`).
     Times are RFC 3339. Lists are never null.
+    Roles: owner and admin may do everything. A developer may see and change
+    only the projects it is allowed (all, or the assigned ones), and gets 403 on
+    admin-only operations (marked "Admin only") and 404 for other projects.
 servers: [{ url: /api }]
 paths:
   # ------------------------------------------------------------ setup, login
@@ -36,11 +39,79 @@ paths:
   # Browser redirects, outside /api: GET /auth/app-created, GET /auth/login,
   # GET /auth/callback, GET /auth/installed. Webhook: POST /hooks/github.
   /logout: { post: { responses: { "204": {} } } }
+  /login:
+    post:
+      summary: |
+        Log in with a username and password (everyone but the owner, who uses
+        GitHub). Sets the session cookie. Rate limited per IP and per username.
+      requestBody: { content: { application/json: { schema: { type: object, required: [username, password], properties: { username: { type: string }, password: { type: string } } } } } }
+      responses: { "204": {}, "401": {}, "429": {} }
+  /invite/check:
+    post:
+      summary: Tell whether an invite token is still good, and for whom. No login needed.
+      requestBody: { content: { application/json: { schema: { type: object, required: [token], properties: { token: { type: string } } } } } }
+      responses:
+        "200": { content: { application/json: { schema: { type: object, required: [username, role], properties: { username: { type: string }, role: { $ref: "#/components/schemas/Role" } } } } } }
+        "404": {}
+        "429": {}
+  /invite/accept:
+    post:
+      summary: |
+        Set the password of an invited user and log in. The token then stops
+        working. Passwords are 12 characters to 72 bytes.
+      requestBody: { content: { application/json: { schema: { type: object, required: [token, password], properties: { token: { type: string }, password: { type: string } } } } } }
+      responses: { "204": {}, "404": {}, "422": {}, "429": {} }
+  /me:
+    get:
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/User" } } } }
+  /me/password:
+    post:
+      summary: Change your own password. Logs out your other sessions. Not for the owner (GitHub).
+      requestBody: { content: { application/json: { schema: { type: object, required: [current, password], properties: { current: { type: string }, password: { type: string } } } } } }
+      responses: { "204": {}, "403": {}, "422": {} }
+
+  # ------------------------------------------------------------ people (admin only)
+  /users:
+    get:
+      summary: Admin only.
+      responses:
+        "200": { content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/User" } } } } }
+    post:
+      summary: |
+        Admin only. Add a person. The answer holds a one-time invite link, valid
+        for 7 days; it is never shown again.
+      requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/UserInput" } } } }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/UserInvite" } } } }
+        "409": {}
+        "422": {}
+  /users/{id}:
+    patch:
+      summary: |
+        Admin only. Change role, project access or disabled. The owner cannot be
+        changed, and nobody can change their own role or disable themselves.
+      requestBody: { content: { application/json: { schema: { type: object, properties: { role: { $ref: "#/components/schemas/Role" }, allProjects: { type: boolean }, projectIds: { type: array, items: { type: integer } }, disabled: { type: boolean } } } } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/User" } } } }
+        "403": {}
+        "422": {}
+    delete:
+      summary: Admin only. The owner and yourself cannot be removed.
+      responses: { "204": {}, "403": {} }
+  /users/{id}/invite:
+    post:
+      summary: |
+        Admin only. Make a new invite link, for a lost link or a forgotten
+        password. The old password stops working and the user is logged out.
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/UserInvite" } } } }
+        "403": {}
 
   # ------------------------------------------------------------ repos
   /repos:
     get:
-      summary: Repositories the app can read, newest push first.
+      summary: Admin only. Repositories the app can read, newest push first.
       responses:
         "200":
           content:
@@ -52,13 +123,14 @@ paths:
                   repos: { type: array, items: { $ref: "#/components/schemas/Repo" } }
                   syncing: { type: boolean }
                   installUrl: { type: string, description: GitHub page to add or remove repositories }
-  /repos/sync: { post: { responses: { "202": {} } } }
+  /repos/sync: { post: { summary: Admin only., responses: { "202": {} } } }
   /repos/{repoId}/scan:
     post:
-      summary: Start a scan. Poll with GET.
+      summary: Admin only. Start a scan. Poll with GET.
       requestBody: { content: { application/json: { schema: { type: object, properties: { branch: { type: string } } } } } }
       responses: { "202": {} }
     get:
+      summary: Admin only.
       parameters: [{ in: query, name: branch, schema: { type: string } }]
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/Scan" } } } }
@@ -66,10 +138,11 @@ paths:
   # ------------------------------------------------------------ projects
   /projects:
     get:
+      summary: The projects the caller may see.
       responses:
         "200": { content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ProjectSummary" } } } } }
     post:
-      summary: Import a repo. Deploys prod unless `deploy` is false or the project builds with Actions.
+      summary: Admin only. Import a repo. Deploys prod unless `deploy` is false or the project builds with Actions.
       requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/ProjectCreate" } } } }
       responses:
         "201": { content: { application/json: { schema: { $ref: "#/components/schemas/ProjectDetail" } } } }
@@ -85,7 +158,7 @@ paths:
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/ProjectDetail" } } } }
     delete:
-      summary: Stop and remove everything. Volumes are kept unless deleteData is true.
+      summary: Admin only. Stop and remove everything. Volumes are kept unless deleteData is true.
       requestBody:
         content:
           application/json:
@@ -192,7 +265,7 @@ paths:
   # ------------------------------------------------------------ server
   /server:
     get: { responses: { "200": { content: { application/json: { schema: { $ref: "#/components/schemas/Server" } } } } } }
-  /server/cleanup: { post: { responses: { "202": {} } } }
+  /server/cleanup: { post: { summary: Admin only., responses: { "202": {} } } }
   /events:
     get:
       summary: |
@@ -207,6 +280,36 @@ components:
     ServiceType: { type: string, enum: [web, worker, job, data] }
     Framework: { type: string, enum: [nextjs, react, flask, fastapi, fastify, node, python, dockerfile, image] }
     DeployStatus: { type: string, enum: [queued, fetching, building, releasing, rolling_out, live, replaced, failed, superseded, canceled] }
+    Role: { type: string, enum: [owner, admin, developer] }
+    User:
+      type: object
+      required: [id, username, role, allProjects, projectIds, kind, status, createdAt, lastLoginAt]
+      properties:
+        id: { type: integer }
+        username: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+        allProjects: { type: boolean, description: Developers only; owner and admins always see every project }
+        projectIds: { type: array, items: { type: integer } }
+        kind: { type: string, enum: [github, password] }
+        status: { type: string, enum: [active, invited, disabled], description: invited = has not set a password yet }
+        inviteExpiresAt: { type: [string, "null"], format: date-time }
+        createdAt: { type: string, format: date-time }
+        lastLoginAt: { type: [string, "null"], format: date-time }
+    UserInput:
+      type: object
+      required: [username, role]
+      properties:
+        username: { type: string, description: "2 to 39 characters: letters, digits, '-', '_', '.'" }
+        role: { type: string, enum: [admin, developer] }
+        allProjects: { type: boolean }
+        projectIds: { type: array, items: { type: integer } }
+    UserInvite:
+      type: object
+      required: [user, inviteUrl, expiresAt]
+      properties:
+        user: { $ref: "#/components/schemas/User" }
+        inviteUrl: { type: string, description: "https://<dashboard>/invite#<token>" }
+        expiresAt: { type: string, format: date-time }
     State:
       type: object
       required: [phase, baseDomain, version]
@@ -218,7 +321,16 @@ components:
         baseDomain: { type: string }
         version: { type: string }
         installUrl: { type: string, description: only in phase install_app }
-        user: { type: object, properties: { login: { type: string }, avatarUrl: { type: string } } }
+        user:
+          type: object
+          required: [id, login, role, allProjects, kind]
+          properties:
+            id: { type: integer }
+            login: { type: string, description: GitHub login of the owner, username of everyone else }
+            avatarUrl: { type: string, description: only for the owner }
+            role: { $ref: "#/components/schemas/Role" }
+            allProjects: { type: boolean, description: true for owner and admins }
+            kind: { type: string, enum: [github, password] }
     Repo:
       type: object
       required: [id, fullName, private, archived, defaultBranch, pushedAt, projects]
@@ -363,6 +475,7 @@ components:
         commitMessage: { type: string }
         commitAuthor: { type: string }
         trigger: { type: string, enum: [push, manual, config, rollback, actions] }
+        triggeredBy: { type: string, description: Who started it from the dashboard, or "" }
         status: { $ref: "#/components/schemas/DeployStatus" }
         error: { type: string }
         rollbackOf: { type: integer }

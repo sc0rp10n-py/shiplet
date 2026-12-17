@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sync"
@@ -125,7 +126,7 @@ func TestTwoStoresOneFileWriteConcurrently(t *testing.T) {
 	}
 	var n int
 	stores[0].db.QueryRow("SELECT count(*) FROM schema_migrations").Scan(&n)
-	if n != 1 {
+	if want, _ := fs.Glob(migrationFS, "migrations/*.sql"); n != len(want) {
 		t.Fatalf("migrations recorded = %d", n)
 	}
 
@@ -712,8 +713,12 @@ func TestSessionsAndDeliveries(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now()
 	s.now = func() time.Time { return now }
-	live := Session{TokenHash: []byte("live"), GitHubID: 1, Login: "me", ExpiresAt: now.Add(time.Hour)}
-	dead := Session{TokenHash: []byte("dead"), GitHubID: 1, Login: "me", ExpiresAt: now.Add(-time.Hour)}
+	me, err := s.CreateUser(ctx, User{Username: "me", Role: core.RoleOwner, GitHubID: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	live := Session{TokenHash: []byte("live"), UserID: me.ID, ExpiresAt: now.Add(time.Hour)}
+	dead := Session{TokenHash: []byte("dead"), UserID: me.ID, ExpiresAt: now.Add(-time.Hour)}
 	for _, sess := range []Session{live, dead} {
 		if err := s.CreateSession(ctx, sess); err != nil {
 			t.Fatal(err)
@@ -722,18 +727,18 @@ func TestSessionsAndDeliveries(t *testing.T) {
 	if err := s.CreateSession(ctx, live); !errors.Is(err, ErrConflict) {
 		t.Fatalf("err = %v", err)
 	}
-	got, err := s.GetSession(ctx, []byte("live"))
-	if err != nil || got.Login != "me" {
-		t.Fatalf("session = %+v, %v", got, err)
+	got, u, err := s.GetSession(ctx, []byte("live"))
+	if err != nil || got.UserID != me.ID || u.Username != "me" || u.Role != core.RoleOwner {
+		t.Fatalf("session = %+v, %+v, %v", got, u, err)
 	}
-	if _, err := s.GetSession(ctx, []byte("dead")); !errors.Is(err, ErrNotFound) {
+	if _, _, err := s.GetSession(ctx, []byte("dead")); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("expired session returned: %v", err)
 	}
 	if n, _ := s.DeleteExpiredSessions(ctx); n != 1 {
 		t.Fatalf("deleted %d", n)
 	}
 	s.DeleteSession(ctx, []byte("live"))
-	if _, err := s.GetSession(ctx, []byte("live")); !errors.Is(err, ErrNotFound) {
+	if _, _, err := s.GetSession(ctx, []byte("live")); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("err = %v", err)
 	}
 

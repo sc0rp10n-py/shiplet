@@ -50,17 +50,23 @@ func (l *Limiter) recent(key string) []time.Time {
 }
 
 // Over reports whether the client already used up its allowance.
-func (l *Limiter) Over(r *http.Request) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return len(l.recent(l.key(r))) >= l.max
-}
+func (l *Limiter) Over(r *http.Request) bool { return l.OverKey(l.key(r)) }
 
 // Hit records one event.
-func (l *Limiter) Hit(r *http.Request) {
+func (l *Limiter) Hit(r *http.Request) { l.HitKey(l.key(r)) }
+
+// OverKey is Over for a limiter that counts by a key of the caller's choice,
+// such as a username.
+func (l *Limiter) OverKey(key string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	key := l.key(r)
+	return len(l.recent(key)) >= l.max
+}
+
+// HitKey is Hit for a key of the caller's choice.
+func (l *Limiter) HitKey(key string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	h := l.recent(key)
 	if len(h) < l.max { // more would not change the answer
 		l.hits[key] = append(h, l.now())

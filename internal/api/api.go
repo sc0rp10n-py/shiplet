@@ -123,45 +123,45 @@ func (a *API) Routes(mux *http.ServeMux, protect func(http.Handler) http.Handler
 	if protect == nil {
 		protect = func(h http.Handler) http.Handler { return h }
 	}
-	h := func(pattern string, fn http.HandlerFunc) {
-		mux.Handle(pattern, protect(fn))
+	h := func(pattern string, class perm, fn http.HandlerFunc) {
+		mux.Handle(pattern, protect(a.guard(class, fn)))
 	}
-	h("GET /api/repos", a.listRepos)
-	h("POST /api/repos/sync", a.syncRepos)
-	h("POST /api/repos/{repoId}/scan", a.startScan)
-	h("GET /api/repos/{repoId}/scan", a.getScan)
+	h("GET /api/repos", permAdmin, a.listRepos)
+	h("POST /api/repos/sync", permAdmin, a.syncRepos)
+	h("POST /api/repos/{repoId}/scan", permAdmin, a.startScan)
+	h("GET /api/repos/{repoId}/scan", permAdmin, a.getScan)
 
-	h("GET /api/projects", a.listProjects)
-	h("POST /api/projects", a.createProject)
-	h("GET /api/projects/{slug}", a.getProject)
-	h("PATCH /api/projects/{slug}", a.patchProject)
-	h("DELETE /api/projects/{slug}", a.deleteProject)
-	h("POST /api/projects/{slug}/services", a.createService)
-	h("PUT /api/projects/{slug}/services/{serviceId}", a.updateService)
-	h("DELETE /api/projects/{slug}/services/{serviceId}", a.deleteService)
-	h("GET /api/projects/{slug}/workflow", a.getWorkflow)
+	h("GET /api/projects", permAny, a.listProjects)
+	h("POST /api/projects", permAdmin, a.createProject)
+	h("GET /api/projects/{slug}", permProject, a.getProject)
+	h("PATCH /api/projects/{slug}", permProject, a.patchProject)
+	h("DELETE /api/projects/{slug}", permAdmin, a.deleteProject)
+	h("POST /api/projects/{slug}/services", permProject, a.createService)
+	h("PUT /api/projects/{slug}/services/{serviceId}", permProject, a.updateService)
+	h("DELETE /api/projects/{slug}/services/{serviceId}", permProject, a.deleteService)
+	h("GET /api/projects/{slug}/workflow", permProject, a.getWorkflow)
 
-	h("PATCH /api/projects/{slug}/envs/{env}", a.patchEnv)
-	h("GET /api/projects/{slug}/envs/{env}/vars", a.listVars)
-	h("PUT /api/projects/{slug}/envs/{env}/vars", a.putVars)
-	h("DELETE /api/projects/{slug}/envs/{env}/vars/{id}", a.deleteVar)
-	h("POST /api/projects/{slug}/envs/{env}/routes", a.createRoute)
-	h("DELETE /api/projects/{slug}/envs/{env}/routes/{id}", a.deleteRoute)
-	h("GET /api/dns-check", a.dnsCheck)
+	h("PATCH /api/projects/{slug}/envs/{env}", permProject, a.patchEnv)
+	h("GET /api/projects/{slug}/envs/{env}/vars", permProject, a.listVars)
+	h("PUT /api/projects/{slug}/envs/{env}/vars", permProject, a.putVars)
+	h("DELETE /api/projects/{slug}/envs/{env}/vars/{id}", permProject, a.deleteVar)
+	h("POST /api/projects/{slug}/envs/{env}/routes", permProject, a.createRoute)
+	h("DELETE /api/projects/{slug}/envs/{env}/routes/{id}", permProject, a.deleteRoute)
+	h("GET /api/dns-check", permAny, a.dnsCheck)
 
-	h("GET /api/projects/{slug}/envs/{env}/deployments", a.listDeployments)
-	h("POST /api/projects/{slug}/envs/{env}/deployments", a.createDeployment)
-	h("GET /api/deployments/{id}", a.getDeployment)
-	h("POST /api/deployments/{id}/cancel", a.cancelDeployment)
-	h("GET /api/deployments/{id}/log", a.deploymentLog)
-	h("GET /api/projects/{slug}/envs/{env}/services/{serviceId}/logs", a.serviceLogs)
-	h("GET /api/projects/{slug}/envs/{env}/services/{serviceId}/runs", a.listRuns)
-	h("POST /api/projects/{slug}/envs/{env}/services/{serviceId}/runs", a.runJob)
-	h("GET /api/job-runs/{id}/log", a.jobRunLog)
+	h("GET /api/projects/{slug}/envs/{env}/deployments", permProject, a.listDeployments)
+	h("POST /api/projects/{slug}/envs/{env}/deployments", permProject, a.createDeployment)
+	h("GET /api/deployments/{id}", permDeployment, a.getDeployment)
+	h("POST /api/deployments/{id}/cancel", permDeployment, a.cancelDeployment)
+	h("GET /api/deployments/{id}/log", permDeployment, a.deploymentLog)
+	h("GET /api/projects/{slug}/envs/{env}/services/{serviceId}/logs", permProject, a.serviceLogs)
+	h("GET /api/projects/{slug}/envs/{env}/services/{serviceId}/runs", permProject, a.listRuns)
+	h("POST /api/projects/{slug}/envs/{env}/services/{serviceId}/runs", permProject, a.runJob)
+	h("GET /api/job-runs/{id}/log", permJobRun, a.jobRunLog)
 
-	h("GET /api/server", a.getServer)
-	h("POST /api/server/cleanup", a.cleanup)
-	h("GET /api/events", a.events)
+	h("GET /api/server", permAny, a.getServer)
+	h("POST /api/server/cleanup", permAdmin, a.cleanup)
+	h("GET /api/events", permAny, a.events)
 }
 
 // ---------------------------------------------------------------- responses
@@ -260,6 +260,9 @@ func (a *API) reroute(ctx context.Context, envID int64) error {
 // with its images; if storing them fails the deployment is canceled and no
 // task is enqueued.
 func (a *API) deploy(ctx context.Context, d core.Deployment, images []core.DeploymentImage) (core.Deployment, error) {
+	if d.TriggeredBy == "" {
+		d.TriggeredBy = triggeredBy(ctx)
+	}
 	dep, err := a.o.Store.CreateDeployment(ctx, d)
 	if err != nil {
 		return core.Deployment{}, err

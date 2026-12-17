@@ -111,7 +111,7 @@ func newEnv(t *testing.T, tune ...func(*Options)) *env {
 	}
 	e.api = New(o)
 	e.mux = http.NewServeMux()
-	e.api.Routes(e.mux, func(h http.Handler) http.Handler { return h })
+	e.api.Routes(e.mux, testLogin)
 	e.srv = httptest.NewServer(e.mux)
 	t.Cleanup(func() {
 		e.srv.CloseClientConnections()
@@ -121,8 +121,45 @@ func newEnv(t *testing.T, tune ...func(*Options)) *env {
 	return e
 }
 
-// call sends a request and decodes nothing; it returns status and body.
+// testOwner is who requests run as unless a test says otherwise.
+var testOwner = core.Principal{UserID: 1, Username: "owner", Role: core.RoleOwner}
+
+const anonymousHeader = "X-Test-Anonymous"
+
+// testLogin stands in for the login middleware: it makes every request the
+// owner's, unless a test already set a principal or asked to be anonymous.
+func testLogin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := core.PrincipalFrom(r.Context()); !ok && r.Header.Get(anonymousHeader) == "" {
+			r = r.WithContext(core.WithPrincipal(r.Context(), testOwner))
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// call sends a request as the owner; it returns status and body.
 func (e *env) call(method, path string, body any) (int, []byte) {
+	e.t.Helper()
+	return e.callAs(nil, method, path, body)
+}
+
+// callAnon sends a request with nobody logged in.
+func (e *env) callAnon(method, path string, body any) (int, []byte) {
+	e.t.Helper()
+	return e.send(method, path, body, func(r *http.Request) { r.Header.Set(anonymousHeader, "1") })
+}
+
+// callAs sends a request as p.
+func (e *env) callAs(p *core.Principal, method, path string, body any) (int, []byte) {
+	e.t.Helper()
+	return e.send(method, path, body, func(r *http.Request) {
+		if p != nil {
+			*r = *r.WithContext(core.WithPrincipal(r.Context(), *p))
+		}
+	})
+}
+
+func (e *env) send(method, path string, body any, setup func(*http.Request)) (int, []byte) {
 	e.t.Helper()
 	var r io.Reader
 	switch b := body.(type) {
@@ -137,6 +174,7 @@ func (e *env) call(method, path string, body any) (int, []byte) {
 		r = bytes.NewReader(raw)
 	}
 	req := httptest.NewRequest(method, path, r)
+	setup(req)
 	rec := httptest.NewRecorder()
 	e.mux.ServeHTTP(rec, req)
 	return rec.Code, rec.Body.Bytes()

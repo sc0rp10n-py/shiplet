@@ -22,7 +22,12 @@ func (a *API) getServer(w http.ResponseWriter, r *http.Request) {
 		a.log.Info("server: worker status", "err", err)
 		st = worker.Status{}
 	}
-	services := st.Services
+	me, _ := core.PrincipalFrom(ctx)
+	services, err := a.visibleServices(ctx, me, st.Services)
+	if err != nil {
+		a.serverError(w, r, err)
+		return
+	}
 	if services == nil {
 		services = []worker.ServiceStatus{}
 	}

@@ -11,14 +11,14 @@ import (
 
 // Columns without the two Compose columns, which can be large.
 const deployCols = `id, environment_id, commit_sha, commit_message, commit_author, trigger, status, error,
-  rollback_of, created_at, started_at, finished_at`
+  rollback_of, created_at, started_at, finished_at, triggered_by`
 
 func scanDeployment(r scanner, withCompose bool) (core.Deployment, error) {
 	var d core.Deployment
 	var created int64
 	var started, finished sql.NullInt64
 	dest := ([]any{&d.ID, &d.EnvironmentID, &d.CommitSHA, &d.CommitMessage, &d.CommitAuthor, &d.Trigger,
-		&d.Status, &d.Error, &d.RollbackOf, &created, &started, &finished})
+		&d.Status, &d.Error, &d.RollbackOf, &created, &started, &finished, &d.TriggeredBy})
 	if withCompose {
 		dest = append(dest, &d.ComposeSealed, &d.ComposeMasked)
 	}
@@ -30,14 +30,14 @@ func scanDeployment(r scanner, withCompose bool) (core.Deployment, error) {
 // CreateDeployment stores a queued deployment and, in the same transaction,
 // marks older deployments of that environment that are still queued as
 // superseded. Only EnvironmentID, CommitSHA, CommitMessage, CommitAuthor,
-// Trigger and RollbackOf are used.
+// Trigger, TriggeredBy and RollbackOf are used.
 func (s *Store) CreateDeployment(ctx context.Context, d core.Deployment) (core.Deployment, error) {
 	var out core.Deployment
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		now := ms(s.now())
 		res, err := tx.ExecContext(ctx, `INSERT INTO deployments (environment_id, commit_sha, commit_message, commit_author,
-			trigger, status, rollback_of, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-			d.EnvironmentID, d.CommitSHA, d.CommitMessage, d.CommitAuthor, d.Trigger, core.DeployQueued, d.RollbackOf, now)
+			trigger, triggered_by, status, rollback_of, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			d.EnvironmentID, d.CommitSHA, d.CommitMessage, d.CommitAuthor, d.Trigger, d.TriggeredBy, core.DeployQueued, d.RollbackOf, now)
 		if err != nil {
 			return err
 		}
@@ -331,8 +331,7 @@ func (s *Store) ListJobRuns(ctx context.Context, environmentID, serviceID int64,
 // Session is a login session. TokenHash is the SHA-256 of the cookie value.
 type Session struct {
 	TokenHash []byte
-	GitHubID  int64
-	Login     string
+	UserID    int64
 	CreatedAt time.Time
 	ExpiresAt time.Time
 }
@@ -343,23 +342,37 @@ func (s *Store) CreateSession(ctx context.Context, sess Session) error {
 		sess.CreatedAt = s.now()
 	}
 	return s.write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "INSERT INTO sessions (token_hash, github_id, login, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
-			sess.TokenHash, sess.GitHubID, sess.Login, ms(sess.CreatedAt), ms(sess.ExpiresAt))
+		_, err := tx.ExecContext(ctx, "INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+			sess.TokenHash, sess.UserID, ms(sess.CreatedAt), ms(sess.ExpiresAt))
 		return err
 	})
 }
 
-// GetSession returns a session that has not expired, or ErrNotFound.
-func (s *Store) GetSession(ctx context.Context, tokenHash []byte) (Session, error) {
+// GetSession returns a session that has not expired, together with its user,
+// or ErrNotFound. Sessions of disabled users are not found.
+func (s *Store) GetSession(ctx context.Context, tokenHash []byte) (Session, User, error) {
 	sess := Session{TokenHash: tokenHash}
 	var created, expires int64
-	err := s.db.QueryRowContext(ctx, "SELECT github_id, login, created_at, expires_at FROM sessions WHERE token_hash = ? AND expires_at > ?",
-		tokenHash, ms(s.now())).Scan(&sess.GitHubID, &sess.Login, &created, &expires)
+	u, err := scanUser(s.db.QueryRowContext(ctx, "SELECT s.created_at, s.expires_at, "+userColsU+` FROM sessions s
+		JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ? AND u.disabled = 0`,
+		tokenHash, ms(s.now())), &created, &expires)
 	if err != nil {
-		return Session{}, fmt.Errorf("get session: %w", mapErr(err))
+		return Session{}, User{}, fmt.Errorf("get session: %w", mapErr(err))
 	}
-	sess.CreatedAt, sess.ExpiresAt = fromMS(created), fromMS(expires)
-	return sess, nil
+	if u.ProjectIDs, err = s.userProjects(ctx, s.db, u.ID); err != nil {
+		return Session{}, User{}, fmt.Errorf("get session: %w", err)
+	}
+	sess.UserID, sess.CreatedAt, sess.ExpiresAt = u.ID, fromMS(created), fromMS(expires)
+	return sess, u, nil
+}
+
+// DeleteUserSessions logs a user out everywhere, except the session whose
+// hash is keep (nil keeps none).
+func (s *Store) DeleteUserSessions(ctx context.Context, userID int64, keep []byte) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE user_id = ? AND token_hash IS NOT ?", userID, keep)
+		return err
+	})
 }
 
 // DeleteSession removes a session. A missing one is not an error.

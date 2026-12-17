@@ -193,14 +193,16 @@ const (
 
 // Deployment is one attempt to put a commit live in an environment.
 type Deployment struct {
-	ID            int64        `json:"id"`
-	EnvironmentID int64        `json:"environmentId"`
-	CommitSHA     string       `json:"commitSha"`
-	CommitMessage string       `json:"commitMessage"`
-	CommitAuthor  string       `json:"commitAuthor"`
-	Trigger       Trigger      `json:"trigger"`
-	Status        DeployStatus `json:"status"`
-	Error         string       `json:"error"`
+	ID            int64   `json:"id"`
+	EnvironmentID int64   `json:"environmentId"`
+	CommitSHA     string  `json:"commitSha"`
+	CommitMessage string  `json:"commitMessage"`
+	CommitAuthor  string  `json:"commitAuthor"`
+	Trigger       Trigger `json:"trigger"`
+	// TriggeredBy is the username that started a dashboard deploy, or "".
+	TriggeredBy string       `json:"triggeredBy"`
+	Status      DeployStatus `json:"status"`
+	Error       string       `json:"error"`
 	// RollbackOf is the deployment whose images are reused, or 0.
 	RollbackOf int64      `json:"rollbackOf"`
 	CreatedAt  time.Time  `json:"createdAt"`

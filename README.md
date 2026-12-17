@@ -14,7 +14,7 @@ Docker Compose.
 - **Builds where you want:** on the server, or in GitHub Actions.
 - **Small:** one Go binary in two containers, SQLite, no extra services.
 
-It is made for one person and one server. There are no teams and no cluster.
+It is made for one server and a small team. There is no cluster.
 
 ## Install
 
@@ -50,8 +50,8 @@ make up
 
 `make up` prints an address and a one-time code. Open the address, enter the
 code, and follow the steps: create your own GitHub App (two clicks, read-only
-access to code), install it on the repos you want, and log in. The first
-account to log in is the only one that ever can.
+access to code), install it on the repos you want, and log in. That GitHub account becomes the
+owner. Nobody else can log in with GitHub; add other people under **People**.
 
 ## Deploy a project
 
@@ -110,6 +110,21 @@ another one:
 `BASE_DOMAIN` in `.env`, run `make up`, and update the GitHub App as in step 3.
 New projects get addresses under the new domain. Existing projects keep their
 old automatic addresses; add new ones under **Domains**.
+
+## People
+
+The owner and admins can add people under **People**. Each person gets a role:
+
+| Role | Can |
+|---|---|
+| Admin | Everything: import repos, delete projects, clean up the server, add and remove people |
+| Developer | Deploy, roll back, run jobs, read logs, and change values, services and domains, in every project or only the ones you pick. Cannot import, delete projects or manage people |
+
+Adding someone gives you a one-time invite link, valid for 7 days. Send it to
+them; they open it and choose a password. If they lose the link or forget the
+password, make a new link from the same page. That also signs them out
+everywhere. The owner always logs in with GitHub and cannot be changed or
+removed.
 
 ## Build in GitHub Actions
 

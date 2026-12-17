@@ -37,11 +37,25 @@ func loadSpec(t *testing.T) spec {
 	return s
 }
 
+// ownedByAuth reports whether the auth package serves the contract path.
+func ownedByAuth(path string) bool {
+	switch path {
+	case "/state", "/logout", "/login", "/me", "/me/password":
+		return true
+	}
+	for _, prefix := range []string{"/setup/", "/invite/", "/users"} {
+		if strings.HasPrefix(path, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
 // operations lists "METHOD /path" for everything this package owns.
 func (s spec) operations() []string {
 	var ops []string
 	for path, item := range s.Paths {
-		if path == "/state" || path == "/logout" || strings.HasPrefix(path, "/setup/") {
+		if ownedByAuth(path) {
 			continue
 		}
 		for method := range item {
@@ -76,7 +90,7 @@ func TestEveryDocumentedOperationIsRegistered(t *testing.T) {
 		}
 	}
 	// Nothing outside the contract answers under /api.
-	for _, p := range []string{"/api/state", "/api/logout", "/api/setup/unlock", "/api/setup/manifest"} {
+	for _, p := range []string{"/api/state", "/api/logout", "/api/login", "/api/me", "/api/me/password", "/api/invite/x", "/api/users", "/api/users/1", "/api/setup/unlock", "/api/setup/manifest"} {
 		if _, pattern := e.mux.Handler(httptest.NewRequest("POST", p, nil)); pattern != "" {
 			t.Errorf("%s is owned by auth but registered here as %q", p, pattern)
 		}

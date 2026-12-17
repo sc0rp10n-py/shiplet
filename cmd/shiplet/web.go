@@ -92,6 +92,7 @@ func runWeb(ctx context.Context, cfg config.Config) error {
 
 	mux := http.NewServeMux()
 	login.Routes(mux)
+	login.ProtectedRoutes(mux)
 	a.Routes(mux, login.Require)
 	mux.Handle("/hooks/github", &github.Webhook{Store: st, Queue: q, BadSignature: login.WebhookLimiter(), Wake: wake, Log: log})
 	fromCI := limit(auth.NewLimiter(600, 10*time.Minute, true), wc.CI())

@@ -643,8 +643,12 @@ func TestPruneStore(t *testing.T) {
 
 	// Sessions.
 	now := time.Now()
-	r.st.CreateSession(ctx, store.Session{TokenHash: []byte("old"), Login: "me", ExpiresAt: now.Add(-time.Hour)})
-	r.st.CreateSession(ctx, store.Session{TokenHash: []byte("new"), Login: "me", ExpiresAt: now.Add(time.Hour)})
+	me, err := r.st.CreateUser(ctx, store.User{Username: "me", Role: core.RoleOwner, GitHubID: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.st.CreateSession(ctx, store.Session{TokenHash: []byte("old"), UserID: me.ID, ExpiresAt: now.Add(-time.Hour)})
+	r.st.CreateSession(ctx, store.Session{TokenHash: []byte("new"), UserID: me.ID, ExpiresAt: now.Add(time.Hour)})
 	// Webhook deliveries.
 	r.st.RecordDelivery(ctx, "old")
 	r.st.RecordDelivery(ctx, "new")

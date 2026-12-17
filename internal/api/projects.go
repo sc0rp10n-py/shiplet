@@ -68,7 +68,8 @@ func (a *API) serviceOf(w http.ResponseWriter, r *http.Request) (core.Project, c
 }
 
 func (a *API) listProjects(w http.ResponseWriter, r *http.Request) {
-	projects, err := a.o.Store.ListProjects(r.Context())
+	me, _ := core.PrincipalFrom(r.Context())
+	projects, err := a.visibleProjects(r.Context(), me)
 	if err != nil {
 		a.serverError(w, r, err)
 		return

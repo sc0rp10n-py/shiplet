@@ -3,9 +3,11 @@ package auth
 import (
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 
+	"github.com/sc0rp10n-py/shiplet/internal/core"
 	"github.com/sc0rp10n-py/shiplet/internal/github"
 	"github.com/sc0rp10n-py/shiplet/internal/store"
 )
@@ -115,7 +117,7 @@ func (a *Auth) installed(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/auth/login", http.StatusFound)
 		return
 	}
-	if _, ok := a.session(r); ok {
+	if _, _, ok := a.session(r); ok {
 		a.sync(r)
 	}
 	http.Redirect(w, r, "/", http.StatusFound)
@@ -187,59 +189,83 @@ func (a *Auth) callback(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusBadGateway, "Could not log in with GitHub: "+err.Error())
 		return
 	}
-	if status, msg := a.admit(r, w, user); status != 0 {
+	account, status, msg := a.admit(r, user)
+	if status != 0 {
 		fail(status, msg)
 		return
 	}
-	if err := a.startSession(w, r, user); err != nil {
+	a.o.Store.TouchLogin(ctx, account.ID)
+	if err := a.startSession(w, r, account.ID); err != nil {
 		page(w, http.StatusInternalServerError, "Could not start the session.")
 		return
 	}
 	http.Redirect(w, r, "/", http.StatusFound)
 }
 
-// admit decides whether this GitHub user may have a session. The first user
-// to log in from a browser holding the setup cookie becomes the owner.
-func (a *Auth) admit(r *http.Request, w http.ResponseWriter, user github.User) (status int, msg string) {
+// admit decides whether this GitHub user may have a session, and returns the
+// users row of the owner. The first user to log in from a browser holding the
+// setup cookie becomes the owner.
+func (a *Auth) admit(r *http.Request, user github.User) (account store.User, status int, msg string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	ctx := r.Context()
 	owner, err := ownerID(ctx, a.o.Store)
 	if err != nil {
-		return http.StatusInternalServerError, "Could not read the setup state."
+		return store.User{}, http.StatusInternalServerError, "Could not read the setup state."
 	}
 	if owner != 0 {
+		notOwner := "This GitHub account is not the owner of this Shiplet."
 		if user.ID != owner {
-			return http.StatusForbidden, "This GitHub account is not the owner of this Shiplet."
+			return store.User{}, http.StatusForbidden, notOwner
 		}
-		return 0, ""
+		account, err := a.o.Store.GetUserByGitHubID(ctx, user.ID)
+		if errors.Is(err, store.ErrNotFound) || err == nil && (account.Role != core.RoleOwner || account.Disabled) {
+			return store.User{}, http.StatusForbidden, notOwner
+		}
+		if err != nil {
+			return store.User{}, http.StatusInternalServerError, "Could not read the owner."
+		}
+		return account, 0, ""
 	}
 	if !a.inSetup(r) {
-		return http.StatusForbidden, "Setup is locked. Ask for a setup code on the server and unlock it first."
+		return store.User{}, http.StatusForbidden, "Setup is locked. Ask for a setup code on the server and unlock it first."
 	}
 	app, err := github.LoadApp(ctx, a.o.Store)
 	if err != nil {
-		return http.StatusConflict, "The GitHub App is not created yet."
+		return store.User{}, http.StatusConflict, "The GitHub App is not created yet."
 	}
 	// An App on a personal account was created by that person, so only that
 	// person may own this Shiplet. (An organization's App can be created by any
 	// member, so for those the setup cookie decides.)
 	if app.OwnerType == "User" && app.OwnerID != user.ID {
-		return http.StatusForbidden, "Log in with the GitHub account that created the App."
+		return store.User{}, http.StatusForbidden, "Log in with the GitHub account that created the App."
 	}
-	owned := a.o.Store.SetSetting(ctx, keyOwnerLogin, []byte(user.Login))
-	if owned == nil {
-		owned = a.o.Store.SetSetting(ctx, keyOwnerID, []byte(strconv.FormatInt(user.ID, 10))) // the marker, last
+	fail := func() (store.User, int, string) {
+		return store.User{}, http.StatusInternalServerError, "Could not save the owner."
 	}
-	if owned != nil {
-		return http.StatusInternalServerError, "Could not save the owner."
+	if a.o.Store.SetSetting(ctx, keyOwnerLogin, []byte(user.Login)) != nil {
+		return fail()
+	}
+	account, err = a.o.Store.GetUserByGitHubID(ctx, user.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		account, err = a.o.Store.CreateUser(ctx, store.User{
+			Username: user.Login, GitHubID: user.ID, Role: core.RoleOwner, AllProjects: true,
+		})
+	}
+	if err != nil {
+		return fail()
+	}
+	if a.o.Store.SetSetting(ctx, keyOwnerID, []byte(strconv.FormatInt(user.ID, 10))) != nil { // the marker, last
+		return fail()
 	}
 	a.o.Store.DeleteSetting(ctx, keySetupSession)
 	a.o.Store.DeleteSetting(ctx, keySetupCode)
-	return 0, ""
+	return account, 0, ""
 }
 
-func (a *Auth) startSession(w http.ResponseWriter, r *http.Request, user github.User) error {
+// startSession gives the browser a new session for the user, replacing any
+// session it had.
+func (a *Auth) startSession(w http.ResponseWriter, r *http.Request, userID int64) error {
 	ctx := r.Context()
 	if old := a.cookie(r, ""); old != "" {
 		a.o.Store.DeleteSession(ctx, hashToken(old))
@@ -248,7 +274,7 @@ func (a *Auth) startSession(w http.ResponseWriter, r *http.Request, user github.
 	token := random(32)
 	now := a.now()
 	err := a.o.Store.CreateSession(ctx, store.Session{
-		TokenHash: hashToken(token), GitHubID: user.ID, Login: user.Login, CreatedAt: now, ExpiresAt: now.Add(sessionTTL),
+		TokenHash: hashToken(token), UserID: userID, CreatedAt: now, ExpiresAt: now.Add(sessionTTL),
 	})
 	if err != nil {
 		return err

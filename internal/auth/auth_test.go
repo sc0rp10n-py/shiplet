@@ -408,10 +408,11 @@ func TestLoginAttacks(t *testing.T) {
 	t.Run("renamed owner still matches by number", func(t *testing.T) {
 		b := s.browser()
 		b.mustStatus(b.logIn(ghUser{ID: 7, Login: "alice-renamed"}), 302, "login")
-		var who struct{ Login string }
+		// The users row keeps the name it had; the number is what matches.
+		var who struct{ Login, Role string }
 		json.Unmarshal([]byte(b.get("/api/secret").Body), &who)
-		if who.Login != "alice-renamed" {
-			t.Errorf("login = %q", who.Login)
+		if who.Login != "alice" || who.Role != "owner" {
+			t.Errorf("who = %+v", who)
 		}
 	})
 	t.Run("a login with the owner's name but another number", func(t *testing.T) {
@@ -597,10 +598,10 @@ func TestSessions(t *testing.T) {
 	if len(tok) < 43 { // 32 bytes
 		t.Errorf("session token has %d characters", len(tok))
 	}
-	if _, err := s.st.GetSession(ctx, []byte(tok)); err == nil {
+	if _, _, err := s.st.GetSession(ctx, []byte(tok)); err == nil {
 		t.Error("the token itself is a key in the sessions table")
 	}
-	sess, err := s.st.GetSession(ctx, hashToken(tok))
+	sess, _, err := s.st.GetSession(ctx, hashToken(tok))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -615,7 +616,11 @@ func TestSessions(t *testing.T) {
 			t.Errorf("cookie %.10q: %d", v, r.Status)
 		}
 	}
-	if err := s.st.CreateSession(ctx, store.Session{TokenHash: hashToken("old"), GitHubID: 7, Login: "alice", ExpiresAt: time.Now().Add(-time.Hour)}); err != nil {
+	ownerRow, err := s.st.GetUserByGitHubID(ctx, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.st.CreateSession(ctx, store.Session{TokenHash: hashToken("old"), UserID: ownerRow.ID, ExpiresAt: time.Now().Add(-time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	g := s.browser()

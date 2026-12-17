@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/sc0rp10n-py/shiplet/internal/config"
+	"github.com/sc0rp10n-py/shiplet/internal/core"
 	"github.com/sc0rp10n-py/shiplet/internal/github"
 	"github.com/sc0rp10n-py/shiplet/internal/secrets"
 	"github.com/sc0rp10n-py/shiplet/internal/store"
@@ -178,15 +179,16 @@ func newSite(t *testing.T) *site {
 	s := &site{t: t, st: st, gh: newFakeGH(t), clk: &clock{t: time.Now()}, ip: "203.0.113.9"}
 	cfg := config.Config{BaseDomain: "example.com", DashboardHost: "shiplet.example.com", Scheme: "http"}
 	s.a = New(Options{
-		Config: cfg, Store: st, Version: "test", Now: s.clk.Now,
+		Config: cfg, Store: st, Version: "test", Now: s.clk.Now, BcryptCost: 4,
 		GitHub:      &github.Setup{Config: cfg, Store: st, Sealer: sealer, Endpoints: github.Endpoints{Web: s.gh.srv.URL, API: s.gh.srv.URL}},
 		OnInstalled: func(context.Context) { s.installed++ },
 	})
 	mux := http.NewServeMux()
 	s.a.Routes(mux)
+	s.a.ProtectedRoutes(mux)
 	mux.Handle("GET /api/secret", s.a.Require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		u, ok := User(r.Context())
-		json.NewEncoder(w).Encode(map[string]any{"login": u.Login, "ok": ok})
+		p, ok := core.PrincipalFrom(r.Context())
+		json.NewEncoder(w).Encode(map[string]any{"login": p.Username, "role": p.Role, "ok": ok})
 	})))
 	mux.Handle("POST /api/change", s.a.Require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)

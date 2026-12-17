@@ -7,6 +7,11 @@
 // that holds the setup cookie becomes the one owner, forever; from then on
 // every setup endpoint refuses, and the setup cookie is deleted.
 //
+// The owner logs in with GitHub only. The owner (or an admin) adds other
+// people as admins or developers; each gets a one-time invite link, sets a
+// password there, and logs in with username and password. Sessions point at a
+// user row, so role changes apply on the very next request.
+//
 // Everything here assumes the web port is reachable only through the local
 // Caddy, which sets X-Real-IP (see ClientIP).
 package auth
@@ -26,6 +31,7 @@ import (
 	"time"
 
 	"github.com/sc0rp10n-py/shiplet/internal/config"
+	"github.com/sc0rp10n-py/shiplet/internal/core"
 	"github.com/sc0rp10n-py/shiplet/internal/github"
 	"github.com/sc0rp10n-py/shiplet/internal/store"
 )
@@ -48,6 +54,8 @@ type Options struct {
 	OnInstalled func(ctx context.Context)
 	// Now is for tests. Optional.
 	Now func() time.Time
+	// BcryptCost is for tests. Zero means 12.
+	BcryptCost int
 }
 
 // Auth serves login and setup, and protects the API.
@@ -57,6 +65,11 @@ type Auth struct {
 	secure bool
 
 	unlockIP, unlockAll, loginIP, hookIP *Limiter
+	userLogin                            *Limiter // wrong passwords, by lowercased username
+	inviteIP                             *Limiter // invite tokens that did not work
+
+	dummyOnce sync.Once
+	dummyHash []byte // a bcrypt hash to compare against when there is no real one
 
 	// mu serializes the steps that must happen once: creating the App and
 	// claiming ownership. Only one web process runs, so a mutex is enough.
@@ -70,7 +83,9 @@ func New(o Options) *Auth {
 	a.unlockAll = NewLimiter(30, time.Hour, false)
 	a.loginIP = NewLimiter(30, 10*time.Minute, true)
 	a.hookIP = NewLimiter(20, 10*time.Minute, true)
-	for _, l := range []*Limiter{a.unlockIP, a.unlockAll, a.loginIP, a.hookIP} {
+	a.userLogin = NewLimiter(10, 15*time.Minute, false)
+	a.inviteIP = NewLimiter(20, 15*time.Minute, true)
+	for _, l := range []*Limiter{a.unlockIP, a.unlockAll, a.loginIP, a.hookIP, a.userLogin, a.inviteIP} {
 		l.now = a.now
 	}
 	return a
@@ -86,42 +101,43 @@ func (a *Auth) now() time.Time {
 // WebhookLimiter limits clients that send webhooks with wrong signatures.
 func (a *Auth) WebhookLimiter() *Limiter { return a.hookIP }
 
-// Principal is the logged-in owner.
-type Principal struct {
-	GitHubID int64
-	Login    string
-}
-
-type ctxKey struct{}
-
-// User returns the owner behind a request that passed Require.
-func User(ctx context.Context) (Principal, bool) {
-	p, ok := ctx.Value(ctxKey{}).(Principal)
-	return p, ok
-}
-
 // Routes registers the setup and login endpoints.
 func (a *Auth) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/state", a.guard(a.state))
 	mux.HandleFunc("POST /api/setup/unlock", a.guard(a.unlock))
 	mux.HandleFunc("POST /api/setup/manifest", a.guard(a.manifest))
 	mux.HandleFunc("POST /api/logout", a.guard(a.logout))
+	mux.HandleFunc("POST /api/login", a.guard(a.passwordLogin))
+	mux.HandleFunc("POST /api/invite/check", a.guard(a.inviteCheck))
+	mux.HandleFunc("POST /api/invite/accept", a.guard(a.inviteAccept))
 	mux.HandleFunc("GET /auth/app-created", a.appCreated)
 	mux.HandleFunc("GET /auth/login", a.login)
 	mux.HandleFunc("GET /auth/callback", a.callback)
 	mux.HandleFunc("GET /auth/installed", a.installed)
 }
 
+// ProtectedRoutes registers the endpoints about the logged-in user and about
+// other people. They all need a session; the /users ones also need an admin.
+func (a *Auth) ProtectedRoutes(mux *http.ServeMux) {
+	mux.Handle("GET /api/me", a.Require(http.HandlerFunc(a.me)))
+	mux.Handle("POST /api/me/password", a.Require(http.HandlerFunc(a.changePassword)))
+	mux.Handle("GET /api/users", a.Require(admins(a.listUsers)))
+	mux.Handle("POST /api/users", a.Require(admins(a.createUser)))
+	mux.Handle("PATCH /api/users/{id}", a.Require(admins(a.updateUser)))
+	mux.Handle("DELETE /api/users/{id}", a.Require(admins(a.deleteUser)))
+	mux.Handle("POST /api/users/{id}/invite", a.Require(admins(a.reinvite)))
+}
+
 // Require lets a request through only with a valid session. Requests that
 // change anything must also come from the dashboard's own origin.
 func (a *Auth) Require(next http.Handler) http.Handler {
 	return http.HandlerFunc(a.guard(func(w http.ResponseWriter, r *http.Request) {
-		sess, ok := a.session(r)
+		_, user, ok := a.session(r)
 		if !ok {
 			writeError(w, http.StatusUnauthorized, "log in first")
 			return
 		}
-		ctx := context.WithValue(r.Context(), ctxKey{}, Principal{GitHubID: sess.GitHubID, Login: sess.Login})
+		ctx := core.WithPrincipal(r.Context(), user.Principal())
 		next.ServeHTTP(w, r.WithContext(ctx))
 	}))
 }
@@ -236,13 +252,15 @@ func (a *Auth) flow(r *http.Request, name string, n int) []string {
 
 // ---------------------------------------------------------------- state
 
-func (a *Auth) session(r *http.Request) (store.Session, bool) {
+// session returns the session of the request and the user behind it. The
+// store refuses sessions of disabled users.
+func (a *Auth) session(r *http.Request) (store.Session, store.User, bool) {
 	v := a.cookie(r, "")
 	if v == "" {
-		return store.Session{}, false
+		return store.Session{}, store.User{}, false
 	}
-	sess, err := a.o.Store.GetSession(r.Context(), hashToken(v))
-	return sess, err == nil
+	sess, user, err := a.o.Store.GetSession(r.Context(), hashToken(v))
+	return sess, user, err == nil
 }
 
 // inSetup is true while there is no owner and the browser holds the setup
@@ -264,13 +282,10 @@ func (a *Auth) state(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not read the setup state")
 		return
 	}
-	switch sess, ok := a.session(r); {
+	switch _, user, ok := a.session(r); {
 	case ok:
 		out["phase"] = "ready"
-		out["user"] = map[string]string{
-			"login":     sess.Login,
-			"avatarUrl": "https://avatars.githubusercontent.com/u/" + strconv.FormatInt(sess.GitHubID, 10) + "?v=4",
-		}
+		out["user"] = stateUser(user)
 	case owner != 0:
 		out["phase"] = "login"
 	case !a.inSetup(r):
@@ -292,4 +307,15 @@ func (a *Auth) state(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+func stateUser(u store.User) map[string]any {
+	m := map[string]any{
+		"id": u.ID, "login": u.Username, "role": u.Role,
+		"allProjects": u.Principal().SeesAllProjects(), "kind": userKind(u),
+	}
+	if u.GitHubID != 0 {
+		m["avatarUrl"] = "https://avatars.githubusercontent.com/u/" + strconv.FormatInt(u.GitHubID, 10) + "?v=4"
+	}
+	return m
 }
