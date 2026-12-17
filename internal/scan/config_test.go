@@ -133,3 +133,32 @@ func TestSyncWithoutFileOrWithCompose(t *testing.T) {
 		t.Error("a bad framework was accepted")
 	}
 }
+
+// A repo with a root Dockerfile whose shiplet.json picks other frameworks
+// must not carry the detected Dockerfile into services that no longer use it.
+func TestConfigLeavingDockerDropsDetectedDockerfile(t *testing.T) {
+	res, err := Scan(mapFS(files{
+		"Dockerfile": "FROM node:22\nEXPOSE 3000\n",
+		"shiplet.json": `{"services":[
+			{"name":"web","type":"web","framework":"nextjs"},
+			{"name":"worker","type":"worker","framework":"node","startCommand":"node worker.js"}]}`,
+		"package.json": nextPkg,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range res.Services {
+		if p.Service.Dockerfile != "" {
+			t.Errorf("%s kept Dockerfile %q", p.Service.Name, p.Service.Dockerfile)
+		}
+		if vs := core.CheckService(p.Service); len(vs) > 0 {
+			t.Errorf("%s: %v", p.Service.Name, vs)
+		}
+	}
+	if w := res.Services[1].Service; w.Port != 0 {
+		t.Errorf("worker kept port %d", w.Port)
+	}
+	if w := res.Services[0].Service; w.Port != 3000 {
+		t.Errorf("web port = %d, want 3000", w.Port)
+	}
+}

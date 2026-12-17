@@ -146,6 +146,15 @@ func overlay(base core.Service, cs configService) (core.Service, error) {
 			return s, fmt.Errorf("framework %q is not known", cs.Framework)
 		}
 		s.Framework = core.Framework(cs.Framework)
+		if base.Framework == core.FrameworkDocker && s.Framework != core.FrameworkDocker {
+			// The base came from a detected Dockerfile. Leaving docker means
+			// that Dockerfile no longer applies, and a service the config makes
+			// a non-web one should not keep the port the Dockerfile exposed.
+			s.Dockerfile = ""
+			if cs.Port == 0 && cs.Type != "" && s.Type != core.ServiceWeb {
+				s.Port = 0
+			}
+		}
 	}
 	if cs.Root != "" {
 		s.Root = path.Clean(cs.Root)
