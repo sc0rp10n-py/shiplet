@@ -512,3 +512,19 @@ func TestRenderNoGenerateByDefault(t *testing.T) {
 		t.Errorf("unexpected generate step:\n%s", df)
 	}
 }
+
+// A service with a release command keeps its dev dependencies: the command
+// runs in the built image and often needs tsx or a migration CLI.
+func TestNodePruneSkippedForReleaseCommand(t *testing.T) {
+	tc := core.Toolchain{
+		Framework: core.FrameworkNode, Root: ".", PackageManager: "npm", HasLockfile: true,
+		InstallCommand: "npm ci", BuildCommand: "npm run build", StartCommand: "node server.js",
+	}
+	if df := render(t, tc); !strings.Contains(df, "npm prune") {
+		t.Fatal("expected a prune without a release command")
+	}
+	tc.KeepDevDeps = true
+	if df := render(t, tc); strings.Contains(df, "npm prune") {
+		t.Fatalf("dev dependencies were pruned:\n%s", df)
+	}
+}

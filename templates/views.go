@@ -48,7 +48,7 @@ func newNodeView(tc core.Toolchain) nodeView {
 	}
 	// Without a build step the app runs from source and may need dev tools
 	// (tsx, ts-node), so only pruned after a build.
-	if tc.BuildCommand != "" && (tc.Framework == core.FrameworkFastify || tc.Framework == core.FrameworkNode) {
+	if !tc.KeepDevDeps && tc.BuildCommand != "" && (tc.Framework == core.FrameworkFastify || tc.Framework == core.FrameworkNode) {
 		if p := pruneCommand(tc); p != "" {
 			v.Prune = "cd " + v.InstallDir + " && " + p
 		}
