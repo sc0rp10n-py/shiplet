@@ -34,7 +34,7 @@ export function ServicesTab() {
       {adding ? (
         <NewService onDone={() => { setAdding(false); refresh(); }} onCancel={() => setAdding(false)} />
       ) : (
-        <Button className="self-start" onClick={() => setAdding(true)}><Plus aria-hidden /> Add a service</Button>
+        <Button variant="outline" className="self-start" onClick={() => setAdding(true)}><Plus aria-hidden /> Add a service</Button>
       )}
     </div>
   );
@@ -74,26 +74,26 @@ function ServiceCard({ service, onChanged }: { service: Service; onChanged: () =
         title={
           <span className="flex flex-wrap items-center gap-2">
             {service.name} <Badge>{typeShort[service.type]}</Badge>
-            <span className="text-xs font-normal text-muted">{frameworkLabel[service.framework]}</span>
+            <span className="text-xs font-normal text-muted-foreground">{frameworkLabel[service.framework]}</span>
           </span>
         }
       >
-        <Link to="/p/$slug/services/$serviceId" params={{ slug: project.slug, serviceId: service.id }} search={envToSearch(env)} className="text-[13px] text-accent hover:underline">
+        <Link to="/p/$slug/services/$serviceId" params={{ slug: project.slug, serviceId: service.id }} search={envToSearch(env)} className="text-[13px] text-link hover:underline">
           {service.type === "job" ? "Runs" : "Logs"}
         </Link>
-        <Button size="sm" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{open ? "Close" : "Edit"}</Button>
+        <Button size="sm" variant="outline" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{open ? "Close" : "Edit"}</Button>
       </PanelHead>
       {open && (
         <div className="flex flex-col gap-3 p-3.5">
           <ServiceForm value={draft} onChange={setDraft} errors={errors} idPrefix={`s${service.id}`} />
           {save.error && !Object.keys(errors).length && <Notice tone="danger">{save.error.message}</Notice>}
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="primary" pending={save.isPending} disabled={!dirty || !draft.name} onClick={() => save.mutate()}>Save changes</Button>
-            <Button disabled={!dirty} onClick={() => { setDraft(toInput(service)); save.reset(); }}>Discard</Button>
+            <Button pending={save.isPending} disabled={!dirty || !draft.name} onClick={() => save.mutate()}>Save changes</Button>
+            <Button variant="outline" disabled={!dirty} onClick={() => { setDraft(toInput(service)); save.reset(); }}>Discard</Button>
             <span className="flex-1" />
             {project.services.length > 1 && (
               <Confirm
-                trigger={<Button variant="dangerOutline"><Trash2 aria-hidden /> Remove service</Button>}
+                trigger={<Button variant="destructive-outline"><Trash2 aria-hidden /> Remove service</Button>}
                 title={`Remove ${service.name}?`}
                 description="It stops running at the next deploy."
                 confirmLabel="Remove service"
@@ -127,8 +127,8 @@ function NewService({ onDone, onCancel }: { onDone: () => void; onCancel: () => 
         <ServiceForm value={draft} onChange={setDraft} errors={errors} idPrefix="new" />
         {create.error && !Object.keys(errors).length && <Notice tone="danger">{create.error.message}</Notice>}
         <div className="flex gap-2">
-          <Button variant="primary" pending={create.isPending} disabled={!draft.name} onClick={() => create.mutate()}>Add service</Button>
-          <Button onClick={onCancel}>Cancel</Button>
+          <Button pending={create.isPending} disabled={!draft.name} onClick={() => create.mutate()}>Add service</Button>
+          <Button variant="outline" onClick={onCancel}>Cancel</Button>
         </div>
       </div>
     </Panel>

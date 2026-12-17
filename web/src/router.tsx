@@ -1,15 +1,26 @@
 import { useQuery } from "@tanstack/react-query";
 import {
-  createRootRouteWithContext, createRoute, createRouter, lazyRouteComponent, type ErrorComponentProps,
+  createRootRouteWithContext, createRoute, createRouter, lazyRouteComponent, Outlet, useRouterState, type ErrorComponentProps,
 } from "@tanstack/react-router";
 import { Shell } from "@/components/Shell";
 import { Button } from "@/components/ui/button";
 import { ErrorState, Skeleton } from "@/components/ui/misc";
 import { queryClient, stateQuery } from "@/lib/queries";
+import { Toaster } from "@/lib/toast";
 import { Start } from "@/pages/start";
 
 function Root() {
   const state = useQuery(stateQuery);
+  const publicPage = useRouterState({ select: (s) => s.location.pathname.replace(/\/+$/, "") === "/invite" });
+  // The invite page is for people who are not signed in yet, so it skips the login gate and the shell.
+  if (publicPage) {
+    return (
+      <div className="mx-auto max-w-md px-5 py-16">
+        <Outlet />
+        <Toaster />
+      </div>
+    );
+  }
   if (state.isPending) {
     return (
       <div className="mx-auto max-w-md px-5 py-20" role="status" aria-label="Loading">
@@ -51,7 +62,7 @@ const rootRoute = createRootRouteWithContext<{ queryClient: typeof queryClient }
   component: Root,
   errorComponent: RouteError,
   pendingComponent: PageSkeleton,
-  notFoundComponent: () => <p className="text-muted">That page does not exist.</p>,
+  notFoundComponent: () => <p className="text-muted-foreground">That page does not exist.</p>,
 });
 
 const envSearch = (s: Record<string, unknown>): { env?: "dev" } => (s.env === "dev" ? { env: "dev" } : {});
@@ -74,6 +85,21 @@ const server = createRoute({
   getParentRoute: () => rootRoute,
   path: "/server",
   component: lazyRouteComponent(() => import("@/pages/server"), "ServerPage"),
+});
+const users = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/users",
+  component: lazyRouteComponent(() => import("@/pages/users"), "UsersPage"),
+});
+const account = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/account",
+  component: lazyRouteComponent(() => import("@/pages/account"), "AccountPage"),
+});
+const invite = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/invite",
+  component: lazyRouteComponent(() => import("@/pages/invite"), "InvitePage"),
 });
 const deployment = createRoute({
   getParentRoute: () => rootRoute,
@@ -126,7 +152,7 @@ const serviceDetail = createRoute({
 });
 
 const routeTree = rootRoute.addChildren([
-  index, importRoute, server, deployment,
+  index, importRoute, server, users, account, invite, deployment,
   project.addChildren([overview, deployments, envVars, domains, services, serviceDetail, settings]),
 ]);
 

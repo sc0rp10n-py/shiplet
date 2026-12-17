@@ -1,7 +1,7 @@
 import { Upload } from "lucide-react";
 import { useId, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Select, Textarea } from "@/components/ui/form";
+import { Checkbox, Select, Textarea } from "@/components/ui/form";
 import { Badge, Notice } from "@/components/ui/misc";
 import { isPublicKey, maskValue, parseDotenv } from "@/lib/dotenv";
 import { cn } from "@/lib/utils";
@@ -84,10 +84,10 @@ export function EnvPaste({
               e.target.value = "";
             }}
           />
-          <Button size="sm" onClick={() => file.current?.click()} disabled={disabled}>
+          <Button size="sm" variant="outline" onClick={() => file.current?.click()} disabled={disabled}>
             <Upload aria-hidden /> Upload a file
           </Button>
-          <span className="text-xs text-muted">Values are sent to your server and can not be read back.</span>
+          <span className="text-xs text-muted-foreground">Values are sent to your server and can not be read back.</span>
         </div>
       </div>
 
@@ -104,20 +104,19 @@ export function EnvPaste({
 
       {parsed.entries.length > 0 && (
         <>
-          <div className="overflow-hidden rounded-md border border-line">
-            <ul className="max-h-64 divide-y divide-line overflow-auto" aria-label="Values found">
+          <div className="overflow-hidden rounded-md border border">
+            <ul className="max-h-64 divide-y divide-border overflow-auto" aria-label="Values found">
               {parsed.entries.map((e) => (
                 <li key={e.key} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 text-[13px]">
                   <span className="mono min-w-0 flex-1 basis-40 truncate font-medium">{e.key}</span>
-                  <span className="mono text-xs text-muted">{maskValue(e.value)}</span>
+                  <span className="mono text-xs text-muted-foreground">{maskValue(e.value)}</span>
                   {e.overrides && <Badge>Repeated, last one used</Badge>}
                   {isPublicKey(e.key) && <Badge tone="warn">Visible to visitors</Badge>}
                   <label className="flex items-center gap-1.5 text-xs">
-                    <input
-                      type="checkbox"
-                      className="size-3.5 accent-[var(--ink)]"
+                    <Checkbox
                       checked={isBuild(e.key)}
-                      onChange={(ev) => setBuild((b) => ({ ...b, [e.key]: ev.target.checked }))}
+                      onCheckedChange={(v) => setBuild((b) => ({ ...b, [e.key]: v === true }))}
+                      aria-label={`${e.key} available at build`}
                     />
                     Available at build
                   </label>
@@ -139,7 +138,7 @@ export function EnvPaste({
                 </Select>
               </div>
             )}
-            <Button variant="primary" pending={pending} disabled={disabled} onClick={() => void add()}>
+            <Button pending={pending} disabled={disabled} onClick={() => void add()}>
               {addLabel} ({parsed.entries.length})
             </Button>
           </div>

@@ -169,6 +169,463 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Log in with a username and password (everyone but the owner, who uses
+         *     GitHub). Sets the session cookie. Rate limited per IP and per username.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        username: string;
+                        password: string;
+                    };
+                };
+            };
+            responses: {
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/invite/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Tell whether an invite token is still good, and for whom. No login needed. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        token: string;
+                    };
+                };
+            };
+            responses: {
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            username: string;
+                            role: components["schemas"]["Role"];
+                        };
+                    };
+                };
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/invite/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set the password of an invited user and log in. The token then stops
+         *     working. Passwords are 12 characters to 72 bytes.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        token: string;
+                        password: string;
+                    };
+                };
+            };
+            responses: {
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["User"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Change your own password. Logs out your other sessions. Not for the owner (GitHub). */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        current: string;
+                        password: string;
+                    };
+                };
+            };
+            responses: {
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Admin only. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["User"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Admin only. Add a person. The answer holds a one-time invite link, valid
+         *     for 7 days; it is never shown again.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["UserInput"];
+                };
+            };
+            responses: {
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["UserInvite"];
+                    };
+                };
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Admin only. The owner and yourself cannot be removed. */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        /**
+         * Admin only. Change role, project access or disabled. The owner cannot be
+         *     changed, and nobody can change their own role or disable themselves.
+         */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        role?: components["schemas"]["Role"];
+                        allProjects?: boolean;
+                        projectIds?: number[];
+                        disabled?: boolean;
+                    };
+                };
+            };
+            responses: {
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["User"];
+                    };
+                };
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        trace?: never;
+    };
+    "/users/{id}/invite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Admin only. Make a new invite link, for a lost link or a forgotten
+         *     password. The old password stops working and the user is logged out.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["UserInvite"];
+                    };
+                };
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/repos": {
         parameters: {
             query?: never;
@@ -176,7 +633,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Repositories the app can read, newest push first. */
+        /** Admin only. Repositories the app can read, newest push first. */
         get: {
             parameters: {
                 query?: never;
@@ -218,6 +675,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** Admin only. */
         post: {
             parameters: {
                 query?: never;
@@ -248,6 +706,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** Admin only. */
         get: {
             parameters: {
                 query?: {
@@ -270,7 +729,7 @@ export interface paths {
             };
         };
         put?: never;
-        /** Start a scan. Poll with GET. */
+        /** Admin only. Start a scan. Poll with GET. */
         post: {
             parameters: {
                 query?: never;
@@ -307,6 +766,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** The projects the caller may see. */
         get: {
             parameters: {
                 query?: never;
@@ -327,7 +787,7 @@ export interface paths {
             };
         };
         put?: never;
-        /** Import a repo. Deploys prod unless `deploy` is false or the project builds with Actions. */
+        /** Admin only. Import a repo. Deploys prod unless `deploy` is false or the project builds with Actions. */
         post: {
             parameters: {
                 query?: never;
@@ -385,7 +845,7 @@ export interface paths {
         };
         put?: never;
         post?: never;
-        /** Stop and remove everything. Volumes are kept unless deleteData is true. */
+        /** Admin only. Stop and remove everything. Volumes are kept unless deleteData is true. */
         delete: {
             parameters: {
                 query?: never;
@@ -1172,6 +1632,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** Admin only. */
         post: {
             parameters: {
                 query?: never;
@@ -1247,6 +1708,44 @@ export interface components {
         Framework: "nextjs" | "react" | "flask" | "fastapi" | "fastify" | "node" | "python" | "dockerfile" | "image";
         /** @enum {string} */
         DeployStatus: "queued" | "fetching" | "building" | "releasing" | "rolling_out" | "live" | "replaced" | "failed" | "superseded" | "canceled";
+        /** @enum {string} */
+        Role: "owner" | "admin" | "developer";
+        User: {
+            id: number;
+            username: string;
+            role: components["schemas"]["Role"];
+            /** @description Developers only; owner and admins always see every project */
+            allProjects: boolean;
+            projectIds: number[];
+            /** @enum {string} */
+            kind: "github" | "password";
+            /**
+             * @description invited = has not set a password yet
+             * @enum {string}
+             */
+            status: "active" | "invited" | "disabled";
+            /** Format: date-time */
+            inviteExpiresAt?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            lastLoginAt: string | null;
+        };
+        UserInput: {
+            /** @description 2 to 39 characters: letters, digits, '-', '_', '.' */
+            username: string;
+            /** @enum {string} */
+            role: "admin" | "developer";
+            allProjects?: boolean;
+            projectIds?: number[];
+        };
+        UserInvite: {
+            user: components["schemas"]["User"];
+            /** @description https://<dashboard>/invite#<token> */
+            inviteUrl: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
         State: {
             /**
              * @description locked = setup code needed. ready = logged in.
@@ -1258,8 +1757,16 @@ export interface components {
             /** @description only in phase install_app */
             installUrl?: string;
             user?: {
-                login?: string;
+                id: number;
+                /** @description GitHub login of the owner */
+                login: string;
+                /** @description only for the owner */
                 avatarUrl?: string;
+                role: components["schemas"]["Role"];
+                /** @description true for owner and admins */
+                allProjects: boolean;
+                /** @enum {string} */
+                kind: "github" | "password";
             };
         };
         Repo: {
@@ -1428,6 +1935,8 @@ export interface components {
             commitAuthor: string;
             /** @enum {string} */
             trigger: "push" | "manual" | "config" | "rollback" | "actions";
+            /** @description Who started it from the dashboard */
+            triggeredBy?: string;
             status: components["schemas"]["DeployStatus"];
             error: string;
             rollbackOf: number;
@@ -1448,6 +1957,8 @@ export interface components {
             commitAuthor?: string;
             /** @enum {string} */
             trigger?: "push" | "manual" | "config" | "rollback" | "actions";
+            /** @description Who started it from the dashboard */
+            triggeredBy?: string;
             status?: components["schemas"]["DeployStatus"];
             error?: string;
             rollbackOf?: number;

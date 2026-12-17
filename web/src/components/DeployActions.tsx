@@ -25,8 +25,8 @@ function useStartDeploy(slug: string, env: EnvName) {
 }
 
 export function DeployButton({
-  slug, env, buildMode, variant = "primary", pendingChanges,
-}: { slug: string; env: EnvName; buildMode: BuildMode; variant?: "primary" | "secondary"; pendingChanges?: boolean }) {
+  slug, env, buildMode, variant = "default", pendingChanges,
+}: { slug: string; env: EnvName; buildMode: BuildMode; variant?: "default" | "outline"; pendingChanges?: boolean }) {
   const m = useStartDeploy(slug, env);
   const actions = buildMode === "actions";
   return (
@@ -46,14 +46,14 @@ export function RollbackButton({
   const m = useStartDeploy(slug, env);
   return (
     <Confirm
-      trigger={trigger ?? <Button size="sm"><Undo2 aria-hidden /> Roll back</Button>}
+      trigger={trigger ?? <Button size="sm" variant="outline"><Undo2 aria-hidden /> Roll back</Button>}
       title={`Roll back to ${shortSha(deployment.commitSha)}?`}
       description={
         <>
           <p>
             Version {shortSha(deployment.commitSha)} goes live again in {env === "prod" ? "production" : "dev"}, using the images already on the server. Nothing is rebuilt.
           </p>
-          <p className="mt-2 font-medium text-ink">{MIGRATION_WARNING}</p>
+          <p className="mt-2 font-medium text-foreground">{MIGRATION_WARNING}</p>
         </>
       }
       confirmLabel="Roll back"

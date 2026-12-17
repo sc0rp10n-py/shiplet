@@ -73,9 +73,9 @@ export function ServiceForm({
           {(p) => <Input {...p} value={text("releaseCommand")} onChange={(e) => set("releaseCommand", e.target.value)} className="mono" spellCheck={false} />}
         </Field>
       )}
-      <details className="group rounded-md border border-line">
+      <details className="group rounded-lg border">
         <summary className="cursor-pointer select-none px-3 py-1.5 text-[13px] font-medium">Advanced</summary>
-        <div className="flex flex-col gap-3 border-t border-line p-3">
+        <div className="flex flex-col gap-3 border-t p-3">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             {isWeb && (
               <Field label="Health check path" error={errors.healthPath} hint="Must answer 200 before traffic switches">

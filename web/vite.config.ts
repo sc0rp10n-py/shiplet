@@ -38,6 +38,19 @@ export default defineConfig(async () => {
       emptyOutDir: true,
       sourcemap: false,
       chunkSizeWarningLimit: 300,
+      // Libraries change less often than the app, so they get their own
+      // files and stay cached across Shiplet updates.
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              { name: "react", test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
+              { name: "tanstack", test: /node_modules[\\/]@tanstack[\\/]/ },
+              { name: "ui", test: /node_modules[\\/](radix-ui|@radix-ui|cmdk|sonner|@floating-ui|lucide-react)[\\/]/ },
+            ],
+          },
+        },
+      },
     },
     test: { include: ["src/**/*.test.ts"], environment: "node" },
   };

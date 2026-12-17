@@ -9,14 +9,16 @@ import { api, ApiError } from "@/lib/api";
 import { envPath, queryClient, workflowQuery } from "@/lib/queries";
 import { toast } from "@/lib/toast";
 import type { BuildMode, EnvName, Environment } from "@/lib/types";
+import { isAdmin, useMe } from "@/lib/access";
 import { useProject } from "./context";
 
 export function SettingsTab() {
+  const admin = isAdmin(useMe());
   return (
     <div className="flex flex-col gap-6">
       <BuildSettings />
       <Environments />
-      <DangerZone />
+      {admin && <DangerZone />}
     </div>
   );
 }
@@ -43,7 +45,7 @@ function BuildSettings() {
         {changed && (
           <div>
             <Confirm
-              trigger={<Button variant="primary">Save build mode</Button>}
+              trigger={<Button>Save build mode</Button>}
               title="Change where builds run?"
               description={mode === "actions" ? "Pushes stop building on this server. You need to commit the workflow file below, or nothing will deploy." : "Pushes are built on this server again. The workflow file on GitHub stays, but its results are ignored."}
               confirmLabel="Change build mode"
@@ -63,21 +65,21 @@ function Workflow({ slug, saved }: { slug: string; saved: boolean }) {
   if (q.isError) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
   const w = q.data;
   return (
-    <div className="flex flex-col gap-2 rounded-md border border-line p-3">
+    <div className="flex flex-col gap-2 rounded-md border border-border p-3">
       <p className="text-[13px] font-medium">Workflow file</p>
-      <p className="text-[13px] text-muted">
-        Add this file to your repository at <span className="mono text-ink">{w.path}</span>. It is short on purpose: the build steps live in a pinned action.
+      <p className="text-[13px] text-muted-foreground">
+        Add this file to your repository at <span className="mono text-foreground">{w.path}</span>. It is short on purpose: the build steps live in a pinned action.
         {!saved && " Save the build mode first so Shiplet expects the results."}
       </p>
       <CodeBlock className="max-h-64">{w.content}</CodeBlock>
       <div className="flex flex-wrap items-center gap-2">
-        <a href={w.commitUrl} target="_blank" rel="noreferrer noopener" className="inline-flex h-8 items-center rounded-md bg-ink px-3 text-[13px] font-medium text-bg hover:bg-ink/85">
+        <a href={w.commitUrl} target="_blank" rel="noreferrer noopener" className="inline-flex h-8 items-center rounded-md bg-primary px-3 text-[13px] font-medium text-primary-foreground hover:bg-primary/90">
           Commit on GitHub
         </a>
         <CopyButton text={w.content} label="Copy file" />
         <ExternalLink href={w.runsUrl} className="text-[13px]">See workflow runs</ExternalLink>
       </div>
-      <p className="text-xs text-muted">Changing a build-time value needs the workflow to run again. A restart here only reuses the current image.</p>
+      <p className="text-xs text-muted-foreground">Changing a build-time value needs the workflow to run again. A restart here only reuses the current image.</p>
     </div>
   );
 }
@@ -87,7 +89,7 @@ function Environments() {
   return (
     <Panel>
       <PanelHead title="Environments" />
-      <div className="divide-y divide-line">
+      <div className="divide-y divide-border">
         {(["prod", "dev"] as const).map((n) => (
           <EnvRow key={n} name={n} env={project.envs.find((e) => e.name === n)} />
         ))}
@@ -122,7 +124,7 @@ function EnvRow({ name, env }: { name: EnvName; env: Environment | undefined }) 
         <h3 className="text-[13px] font-semibold">{title}</h3>
         {name === "dev" && (
           <Confirm
-            trigger={<Button variant={env?.enabled ? "secondary" : "primary"} size="sm">{env?.enabled ? "Turn off dev" : "Turn on dev"}</Button>}
+            trigger={<Button variant={env?.enabled ? "outline" : "default"} size="sm">{env?.enabled ? "Turn off dev" : "Turn on dev"}</Button>}
             title={env?.enabled ? "Turn off dev?" : "Turn on dev?"}
             description={env?.enabled ? "The dev containers stop and the dev address stops working. Data volumes are kept." : <>Shiplet deploys the latest commit of <span className="mono">{branch}</span> to a separate address, with its own values and data.</>}
             confirmLabel={env?.enabled ? "Turn off dev" : "Turn on and deploy"}
@@ -141,7 +143,7 @@ function EnvRow({ name, env }: { name: EnvName; env: Environment | undefined }) 
         <Field label="Branch" error={err} hint={name === "prod" ? "Pushes to this branch deploy to production." : "Pushes to this branch deploy to dev."} className="w-full max-w-xs">
           {(p) => <Input {...p} value={branch} onChange={(e) => setBranch(e.target.value)} className="mono" spellCheck={false} />}
         </Field>
-        <Button type="submit" pending={saveBranch.isPending} disabled={!branch.trim() || branch.trim() === env?.branch} className="mt-[23px]">Save branch</Button>
+        <Button type="submit" variant="outline" pending={saveBranch.isPending} disabled={!branch.trim() || branch.trim() === env?.branch} className="mt-5">Save branch</Button>
       </form>
     </div>
   );
@@ -162,17 +164,17 @@ function DangerZone() {
     },
   });
   return (
-    <section aria-labelledby="danger" className="rounded-lg border border-danger/50">
-      <div className="border-b border-danger/30 px-3.5 py-2.5">
-        <h2 id="danger" className="text-[13px] font-semibold text-danger">Danger zone</h2>
+    <section aria-labelledby="danger" className="rounded-lg border border-destructive/50">
+      <div className="border-b border-destructive/30 px-3.5 py-2.5">
+        <h2 id="danger" className="text-[13px] font-semibold text-destructive">Danger zone</h2>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 p-3.5">
         <div className="max-w-xl">
           <p className="text-[13px] font-medium">Delete this project</p>
-          <p className="text-[13px] text-muted">Stops production and dev and removes their addresses and saved values. Your repository on GitHub is not touched.</p>
+          <p className="text-[13px] text-muted-foreground">Stops production and dev and removes their addresses and saved values. Your repository on GitHub is not touched.</p>
         </div>
         <Confirm
-          trigger={<Button variant="dangerOutline">Delete project</Button>}
+          trigger={<Button variant="destructive-outline">Delete project</Button>}
           title={`Delete ${project.slug}?`}
           description="The sites go offline right away and the project is removed from Shiplet."
           confirmLabel="Delete project"
@@ -189,7 +191,7 @@ function DangerZone() {
           <Field label={`Type ${project.slug} to confirm`}>
             {(p) => <Input {...p} value={typed} onChange={(e) => setTyped(e.target.value)} className="mono" autoComplete="off" spellCheck={false} />}
           </Field>
-          <div className="rounded-md border border-danger/40 bg-danger-bg p-2.5">
+          <div className="rounded-md border border-destructive/40 bg-danger-bg p-2.5">
             <CheckRow
               checked={deleteData}
               onChange={setDeleteData}

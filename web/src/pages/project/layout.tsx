@@ -1,9 +1,9 @@
-import * as RadioGroupPrimitive from "@radix-ui/react-radio-group";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link, Outlet, useNavigate } from "@tanstack/react-router";
 import { GitBranch } from "lucide-react";
-import { Badge, ErrorState, Notice, Skeleton } from "@/components/ui/misc";
 import { buttonVariants } from "@/components/ui/button";
+import { Badge, ErrorState, Notice, Skeleton } from "@/components/ui/misc";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ApiError } from "@/lib/api";
 import { envToSearch } from "@/lib/env";
 import { projectQuery, stateQuery } from "@/lib/queries";
@@ -42,7 +42,7 @@ export function ProjectLayout() {
   if (q.isError) {
     const missing = q.error instanceof ApiError && q.error.status === 404;
     return missing ? (
-      <Notice tone="warn" title="Project not found" action={<Link to="/" className={buttonVariants({ size: "sm" })}>All projects</Link>}>
+      <Notice tone="warn" title="Project not found" action={<Link to="/" className={buttonVariants({ size: "sm", variant: "outline" })}>All projects</Link>}>
         There is no project called <span className="mono">{slug}</span>. It may have been deleted.
       </Notice>
     ) : (
@@ -59,49 +59,43 @@ export function ProjectLayout() {
   return (
     <ProjectContext.Provider value={{ project, env, envData, baseDomain: state.data?.baseDomain ?? "" }}>
       {/* A thin bar across the top of the window, so the environment is visible even when scrolled. */}
-      <div aria-hidden className={cn("fixed inset-x-0 top-0 z-40 h-1", env === "prod" ? "bg-ink" : "hatch-dev")} />
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      <div aria-hidden className={cn("fixed inset-x-0 top-0 z-40 h-1", env === "prod" ? "bg-foreground" : "hatch-dev")} />
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
         <div className="min-w-0">
-          <p className="text-[13px] text-muted">
-            <Link to="/" className="hover:text-ink hover:underline">Projects</Link>
-          </p>
-          <h1 className="text-[22px] font-semibold leading-tight">{project.slug}</h1>
-          <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted">
-            <a href={`https://github.com/${project.repoFullName}`} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 hover:text-ink hover:underline">
+          <h1 className="text-xl font-semibold leading-tight">{project.slug}</h1>
+          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+            <a href={`https://github.com/${project.repoFullName}`} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 hover:text-foreground hover:underline">
               <GitBranch className="size-3.5" aria-hidden />
               {project.repoFullName}
             </a>
             <Badge>{project.buildMode === "actions" ? "Built on GitHub Actions" : "Built on this server"}</Badge>
           </p>
         </div>
-        <RadioGroupPrimitive.Root
-          value={env}
-          onValueChange={(v) => setEnv(v as EnvName)}
-          aria-label="Environment"
-          className="inline-flex rounded-md border border-line-strong bg-surface p-0.5"
-        >
-          {(["prod", "dev"] as const).map((n) => {
-            const e = project.envs.find((x) => x.name === n);
-            return (
-              <RadioGroupPrimitive.Item
-                key={n}
-                value={n}
-                className={cn(
-                  "flex h-8 items-center gap-2 rounded-[3px] px-3 text-[13px] font-medium text-muted hover:text-ink",
-                  n === "prod" && "data-[state=checked]:bg-ink data-[state=checked]:text-bg",
-                  n === "dev" && "data-[state=checked]:bg-warn data-[state=checked]:text-bg",
-                )}
-              >
-                {n === "prod" ? "Production" : "Dev"}
-                <span className="mono text-[11px] font-normal opacity-80">{e ? (e.enabled ? e.branch : "off") : ""}</span>
-              </RadioGroupPrimitive.Item>
-            );
-          })}
-        </RadioGroupPrimitive.Root>
+        <Tabs value={env} onValueChange={(v) => setEnv(v as EnvName)}>
+          <TabsList aria-label="Environment">
+            {(["prod", "dev"] as const).map((n) => {
+              const e = project.envs.find((x) => x.name === n);
+              return (
+                <TabsTrigger
+                  key={n}
+                  value={n}
+                  className={cn(
+                    "gap-2 px-3",
+                    n === "prod" && "data-[state=active]:bg-foreground data-[state=active]:text-background dark:data-[state=active]:border-transparent dark:data-[state=active]:bg-foreground dark:data-[state=active]:text-background",
+                    n === "dev" && "data-[state=active]:border-warn/50 data-[state=active]:bg-warn-bg data-[state=active]:text-warn dark:data-[state=active]:border-warn/50 dark:data-[state=active]:bg-warn-bg dark:data-[state=active]:text-warn",
+                  )}
+                >
+                  {n === "prod" ? "Production" : "Dev"}
+                  <span className="mono text-[11px] font-normal opacity-80">{e ? (e.enabled ? e.branch : "off") : ""}</span>
+                </TabsTrigger>
+              );
+            })}
+          </TabsList>
+        </Tabs>
       </div>
 
-      <nav aria-label="Project" className="-mx-4 mb-5 overflow-x-auto border-b border-line px-4 md:mx-0 md:px-0">
-        <ul className="flex min-w-max gap-5">
+      <nav aria-label="Project" className="-mx-4 mb-4 overflow-x-auto border-b px-4 md:mx-0 md:px-0">
+        <ul className="flex min-w-max gap-1">
           {tabs.map((t) => (
             <li key={t.to}>
               <Link
@@ -109,7 +103,7 @@ export function ProjectLayout() {
                 params={{ slug }}
                 search={search}
                 activeOptions={{ exact: "exact" in t }}
-                className="relative flex h-10 items-center text-[13px] text-muted hover:text-ink data-[status=active]:font-semibold data-[status=active]:text-ink data-[status=active]:after:absolute data-[status=active]:after:inset-x-0 data-[status=active]:after:bottom-[-1px] data-[status=active]:after:h-0.5 data-[status=active]:after:bg-ink"
+                className="relative flex h-10 items-center rounded-md px-3 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground data-[status=active]:text-foreground data-[status=active]:after:absolute data-[status=active]:after:inset-x-3 data-[status=active]:after:bottom-[-1px] data-[status=active]:after:h-0.5 data-[status=active]:after:bg-foreground"
               >
                 {t.label}
               </Link>
@@ -117,7 +111,7 @@ export function ProjectLayout() {
           ))}
         </ul>
       </nav>
-      <p className={cn("mb-4 text-[13px]", env === "dev" ? "text-warn" : "text-muted")} aria-live="polite">
+      <p className={cn("mb-4 text-sm", env === "dev" ? "text-warn" : "text-muted-foreground")} aria-live="polite">
         {env === "prod"
           ? "You are looking at production. Changes here affect what visitors see."
           : "You are looking at dev. Changes here do not touch production."}

@@ -1,25 +1,34 @@
 import { useSyncExternalStore } from "react";
 
-export type Theme = "system" | "light" | "dark";
+export type Theme = "light" | "dark";
 const KEY = "shiplet-theme";
 const listeners = new Set<() => void>();
 
+/** Light unless the user chose dark. Any other stored value (such as the old "system") means light. */
 export function getTheme(): Theme {
-  const v = localStorage.getItem(KEY);
-  return v === "light" || v === "dark" ? v : "system";
+  try {
+    return localStorage.getItem(KEY) === "dark" ? "dark" : "light";
+  } catch {
+    return "light";
+  }
 }
 
 export function applyTheme(t: Theme = getTheme()) {
-  const root = document.documentElement;
-  if (t === "system") root.removeAttribute("data-theme");
-  else root.setAttribute("data-theme", t);
+  document.documentElement.classList.toggle("dark", t === "dark");
 }
 
 export function setTheme(t: Theme) {
-  if (t === "system") localStorage.removeItem(KEY);
-  else localStorage.setItem(KEY, t);
+  try {
+    localStorage.setItem(KEY, t);
+  } catch {
+    // storage blocked: the choice lasts until reload
+  }
   applyTheme(t);
   listeners.forEach((fn) => fn());
+}
+
+export function toggleTheme() {
+  setTheme(getTheme() === "dark" ? "light" : "dark");
 }
 
 export function useTheme(): Theme {
@@ -29,6 +38,6 @@ export function useTheme(): Theme {
       return () => void listeners.delete(fn);
     },
     getTheme,
-    () => "system" as Theme,
+    () => "light" as Theme,
   );
 }

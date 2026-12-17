@@ -29,6 +29,11 @@ export type DeploymentDetail = S["Deployment"] & Pick<S["DeploymentDetail"], "pr
 export type JobRun = S["JobRun"];
 export type ServerInfo = S["Server"];
 export type ServerService = NonNullable<ServerInfo["services"][number]>;
+export type Role = S["Role"];
+export type User = S["User"];
+export type UserInput = S["UserInput"];
+export type UserInvite = S["UserInvite"];
+export type StateUser = NonNullable<State["user"]>;
 
 export const SERVICE_TYPES: ServiceType[] = ["web", "worker", "job", "data"];
 export const FRAMEWORKS: Framework[] = [

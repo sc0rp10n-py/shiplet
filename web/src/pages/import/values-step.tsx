@@ -19,14 +19,14 @@ export function ValuesStep({ services, vars, onChange }: { services: string[]; v
       </Notice>
       <EnvPaste targets={targets} onAdd={add} addLabel="Add to this project" />
       {vars.length > 0 && (
-        <section aria-labelledby="staged" className="rounded-lg border border-line bg-surface">
-          <h3 id="staged" className="border-b border-line px-3.5 py-2 text-[13px] font-semibold">Ready to save ({vars.length})</h3>
-          <ul className="max-h-72 divide-y divide-line overflow-auto">
+        <section aria-labelledby="staged" className="rounded-lg border border-border bg-card">
+          <h3 id="staged" className="border-b border-border px-3.5 py-2 text-[13px] font-semibold">Ready to save ({vars.length})</h3>
+          <ul className="max-h-72 divide-y divide-border overflow-auto">
             {vars.map((v) => (
               <li key={`${v.service}/${v.key}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3.5 py-1.5 text-[13px]">
-                <span className="mono min-w-0 flex-1 basis-40 truncate font-medium">{v.key}</span>
-                <span className="mono text-xs text-muted">{maskValue(v.value)}</span>
-                <span className="w-24 text-muted">{v.service || "Shared"}</span>
+                <span className="font-mono min-w-0 flex-1 basis-40 truncate font-medium">{v.key}</span>
+                <span className="font-mono text-xs text-muted-foreground">{maskValue(v.value)}</span>
+                <span className="w-24 text-muted-foreground">{v.service || "Shared"}</span>
                 {v.buildTime && <Badge>Available at build</Badge>}
                 {isPublicKey(v.key) && <Badge tone="warn">Visible to visitors</Badge>}
                 <Button size="icon" variant="ghost" aria-label={`Remove ${v.key}`} onClick={() => onChange(vars.filter((x) => x !== v))}>

@@ -2,7 +2,7 @@ import { infiniteQueryOptions, MutationCache, QueryClient, queryOptions } from "
 import { api, ApiError, errorMessage, setUnauthorizedHandler } from "./api";
 import { toast } from "./toast";
 import type {
-  Deployment, DeploymentDetail, EnvName, EnvVar, JobRun, Project, Repo, Scan, ServerInfo, State,
+  Deployment, DeploymentDetail, EnvName, EnvVar, JobRun, Project, Repo, Role, Scan, ServerInfo, State, User, UserInput, UserInvite,
 } from "./types";
 
 declare module "@tanstack/react-query" {
@@ -104,3 +104,54 @@ export const workflowQuery = (slug: string) =>
   });
 
 export const envPath = (slug: string, env: EnvName) => `/projects/${encodeURIComponent(slug)}/envs/${env}`;
+
+// ---------------------------------------------------------------- people and sign-in
+export const usersQuery = queryOptions({
+  queryKey: ["users"],
+  queryFn: () => api.get<User[]>("/users"),
+});
+
+export const meQuery = queryOptions({
+  queryKey: ["me"],
+  queryFn: () => api.get<User>("/me"),
+});
+
+export const refreshState = () => queryClient.invalidateQueries({ queryKey: ["state"] });
+const refreshUsers = () => queryClient.invalidateQueries({ queryKey: ["users"] });
+
+export type UserPatch = { role?: Role; allProjects?: boolean; projectIds?: number[]; disabled?: boolean };
+
+export const peopleApi = {
+  /** Signing in changes who the server sees, so anything cached for the previous person is dropped first. */
+  login: async (username: string, password: string) => {
+    await api.post("/login", { username, password });
+    queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== "state" });
+    await refreshState();
+  },
+  checkInvite: (token: string) => api.post<{ username: string; role: Role }>("/invite/check", { token }),
+  acceptInvite: async (token: string, password: string) => {
+    await api.post("/invite/accept", { token, password });
+    queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== "state" });
+    await refreshState();
+  },
+  changePassword: (current: string, password: string) => api.post("/me/password", { current, password }),
+  create: async (input: UserInput) => {
+    const r = await api.post<UserInvite>("/users", input);
+    await refreshUsers();
+    return r;
+  },
+  patch: async (id: number, patch: UserPatch) => {
+    const r = await api.patch<User>(`/users/${id}`, patch);
+    await refreshUsers();
+    return r;
+  },
+  remove: async (id: number) => {
+    await api.del(`/users/${id}`);
+    await refreshUsers();
+  },
+  newInvite: async (id: number) => {
+    const r = await api.post<UserInvite>(`/users/${id}/invite`);
+    await refreshUsers();
+    return r;
+  },
+};

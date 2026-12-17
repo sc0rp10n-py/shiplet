@@ -1,6 +1,6 @@
 import { defaultMainService, hostFor } from "../src/lib/addresses.ts";
 import type {
-  Deployment, DeployStatus, EnvName, EnvVar, JobRun, Project, Repo, Route, ScanResult, ServerInfo, Service, State,
+  Deployment, DeployStatus, EnvName, EnvVar, JobRun, Project, Repo, Role, Route, ScanResult, ServerInfo, Service, State, User,
 } from "../src/lib/types";
 import { bigBuildLines, buildLines, failedBuildLines, fetchLines, releaseLines, rolloutLines, type Stage } from "./logs.ts";
 
@@ -21,6 +21,19 @@ export interface DeployRecord {
   timers: ReturnType<typeof setTimeout>[];
 }
 
+/** A person in the mock. The password is never sent; hasPassword and the token only drive status and the invite page. */
+export interface MockUser {
+  user: Omit<User, "status" | "inviteExpiresAt">;
+  disabled: boolean;
+  hasPassword: boolean;
+  /** Invite token, empty when there is no open invite. */
+  token: string;
+  inviteExpires: number;
+}
+
+/** The mock sign-in password for every person who has one. */
+export const MOCK_PASSWORD = "demo-password-1";
+
 export type Scenario = "normal" | "offline" | "caddy-down" | "empty" | "locked" | "create_app" | "install_app" | "login";
 
 export interface Store {
@@ -36,7 +49,10 @@ export interface Store {
   pending: Set<string>;
   runs: Map<number, JobRun[]>;
   jobLogs: Map<number, string>;
-  nextId: { dep: number; svc: number; route: number; var: number; run: number; env: number };
+  nextId: { dep: number; svc: number; route: number; var: number; run: number; env: number; user: number };
+  users: MockUser[];
+  /** Who is signed in. */
+  meId: number;
   scanPolls: Map<number, number>;
 }
 
@@ -55,7 +71,34 @@ let depId = 100;
 let svcId = 0;
 let routeId = 0;
 
-export function makeStore(scenario: Scenario): Store {
+const OWNER_ID = 1;
+const ADMIN_ID = 2;
+const DEVELOPER_ID = 3;
+
+/** Who the mock signs in as for each role switch (MOCK_ROLE). */
+export const ROLE_USER: Record<Role, number> = { owner: OWNER_ID, admin: ADMIN_ID, developer: DEVELOPER_ID };
+
+function seedUsers(): MockUser[] {
+  const u = (id: number, username: string, role: Role, o: { all?: boolean; projects?: number[]; kind?: "github" | "password"; disabled?: boolean; invited?: boolean; login?: number | null }): MockUser => ({
+    user: {
+      id, username, role, allProjects: role !== "developer" || (o.all ?? false), projectIds: o.projects ?? [], kind: o.kind ?? "password",
+      createdAt: ago(60 * 24 * (90 - id * 10)), lastLoginAt: o.login === null || o.invited ? null : ago(o.login ?? 120),
+    },
+    disabled: o.disabled ?? false,
+    hasPassword: !o.invited,
+    token: o.invited ? `mock-invite-${username}` : "",
+    inviteExpires: o.invited ? now() + 5 * 24 * 3600_000 : 0,
+  });
+  return [
+    u(OWNER_ID, "maya-chen", "owner", { kind: "github", login: 5 }),
+    u(ADMIN_ID, "sam-okafor", "admin", { login: 60 * 7 }),
+    u(DEVELOPER_ID, "priya-nair", "developer", { projects: [1], login: 60 * 26 }),
+    u(4, "tomas-reyes", "developer", { projects: [2], invited: true }),
+    u(5, "jordan-lee", "developer", { all: true, disabled: true, login: 60 * 24 * 12 }),
+  ];
+}
+
+export function makeStore(scenario: Scenario, role: Role = "owner"): Store {
   envId = 0; depId = 100; svcId = 0; routeId = 0;
   const store: Store = {
     scenario,
@@ -70,13 +113,15 @@ export function makeStore(scenario: Scenario): Store {
     pending: new Set(),
     runs: new Map(),
     jobLogs: new Map(),
-    nextId: { dep: 0, svc: 0, route: 0, var: 0, run: 0, env: 0 },
+    nextId: { dep: 0, svc: 0, route: 0, var: 0, run: 0, env: 0, user: 6 },
+    users: seedUsers(),
+    meId: ROLE_USER[role],
     scanPolls: new Map(),
   };
   if (scenario === "locked" || scenario === "create_app" || scenario === "install_app" || scenario === "login") store.phase = scenario;
   store.repos = seedRepos();
   if (scenario !== "empty") seedProjects(store);
-  store.nextId = { dep: depId + 1, svc: svcId + 1, route: routeId + 1, var: 1000, run: 5000, env: envId + 1 };
+  store.nextId = { dep: depId + 1, svc: svcId + 1, route: routeId + 1, var: 1000, run: 5000, env: envId + 1, user: 6 };
   return store;
 }
 
@@ -151,7 +196,7 @@ function seedProjects(st: Store) {
   // storefront: many deploys, so history paginates. Prod live, dev failed after a live one.
   for (let i = 23; i >= 0; i--) {
     if (i === 4) dep("storefront", "prod", "failed", 30 + 4 * 400 + 200, { error: "Build failed for web: process exited with code 1", lines: ["==> Building web", ...failedBuildLines("web")] });
-    dep("storefront", "prod", i === 0 ? "live" : "replaced", 30 + i * 400, { canRollback: i < 5 && i > 0, trigger: i === 3 ? "manual" : "push" });
+    dep("storefront", "prod", i === 0 ? "live" : "replaced", 30 + i * 400, { canRollback: i < 5 && i > 0, trigger: i === 3 ? "manual" : "push", ...(i === 3 ? { triggeredBy: "sam-okafor" } : {}) });
   }
   dep("storefront", "dev", "replaced", 600, {});
   dep("storefront", "dev", "live", 300, {});
@@ -212,7 +257,7 @@ function addDeployment(st: Store, slug: string, env: EnvName, status: DeployStat
   ];
   const dep: Deployment = {
     id: i, environmentId: e.id, commitSha: sha(i), commitMessage: MSGS[i % MSGS.length]!, commitAuthor: AUTHORS[i % AUTHORS.length]!,
-    trigger: o.trigger ?? "push", status, error: o.error ?? "", rollbackOf: o.rollbackOf ?? 0, createdAt: created,
+    trigger: o.trigger ?? "push", triggeredBy: o.triggeredBy ?? "", status, error: o.error ?? "", rollbackOf: o.rollbackOf ?? 0, createdAt: created,
     startedAt: status === "queued" ? null : ago(minutes - 0.2), finishedAt: finished, canRollback: o.canRollback ?? false,
   };
   const rec: DeployRecord = {

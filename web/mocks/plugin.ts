@@ -2,20 +2,24 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
 import { defaultMainService } from "../src/lib/addresses.ts";
 import type {
-  Deployment, DeploymentDetail, EnvName, EnvVar, JobRun, Project, ProjectCreate, Service, ServiceInput, State,
+  Deployment, DeploymentDetail, EnvName, EnvVar, JobRun, Project, ProjectCreate, Role, Service, ServiceInput, State, User, UserInput,
 } from "../src/lib/types";
 import {
-  BASE_DOMAIN, composeFor, enableEnv, makeStore, refreshEnvs, scanFor, serverInfo, setOffsets, type DeployRecord, type Scenario,
+  BASE_DOMAIN, composeFor, enableEnv, makeStore, MOCK_PASSWORD, refreshEnvs, ROLE_USER, scanFor, serverInfo, setOffsets,
+  type DeployRecord, type MockUser, type Scenario,
 } from "./data.ts";
 import { buildLines, failedBuildLines, fetchLines, releaseLines, rolloutLines, serviceLogLine } from "./logs.ts";
 
 /**
  * A fake Shiplet API that follows docs/openapi.yaml, served by the Vite dev
  * server. It is only loaded by `pnpm dev:mock` and is never part of the build.
- * Open /__mock to switch scenarios (offline worker, setup screens, empty).
+ * Open /__mock to switch scenarios (offline worker, setup screens, empty) and the signed-in role.
+ * MOCK_ROLE=owner|admin|developer sets the role at start. The developer is limited to one project.
  */
 export function mockApi(): Plugin {
-  let st = makeStore("normal");
+  const fromEnv = process.env.MOCK_ROLE;
+  let role: Role = fromEnv === "admin" || fromEnv === "developer" ? fromEnv : "owner";
+  let st = makeStore("normal", role);
   const eventClients = new Set<ServerResponse>();
   let changeTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -29,7 +33,7 @@ export function mockApi(): Plugin {
 
   function reset(s: Scenario) {
     for (const r of st.deployments.values()) r.timers.forEach(clearTimeout);
-    st = makeStore(s);
+    st = makeStore(s, role);
     startSeededRun();
     emitChange();
   }
@@ -40,6 +44,28 @@ export function mockApi(): Plugin {
   const empty = (status = 204): Result => ({ status });
   const fail = (status: number, error: string, fields?: Record<string, string>): Result => json({ error, ...(fields ? { fields } : {}) }, status);
   const project = (slug: string) => st.projects.find((p) => p.slug === slug);
+  const meRow = () => st.users.find((u) => u.user.id === st.meId) ?? st.users[0]!;
+  const me = () => meRow().user;
+  const isAdmin = () => me().role !== "developer";
+  const canSee = (p: Project) => isAdmin() || me().allProjects || me().projectIds.includes(p.id ?? -1);
+  const status = (m: MockUser): User["status"] => (m.disabled ? "disabled" : m.hasPassword ? "active" : "invited");
+  const pub = (m: MockUser): User => ({
+    ...m.user, status: status(m),
+    ...(status(m) === "invited" ? { inviteExpiresAt: new Date(m.inviteExpires).toISOString() } : {}),
+  });
+  const userById = (id: string | undefined) => st.users.find((u) => u.user.id === Number(id));
+  const newToken = () => `mock-${Math.random().toString(36).slice(2, 12)}${Math.random().toString(36).slice(2, 12)}`;
+  const inviteFor = (m: MockUser, req: IncomingMessage) => {
+    m.token = newToken();
+    m.inviteExpires = Date.now() + 7 * 24 * 3600_000;
+    m.hasPassword = false;
+    return { user: pub(m), inviteUrl: `http://${req.headers.host ?? "localhost"}/invite#${m.token}`, expiresAt: new Date(m.inviteExpires).toISOString() };
+  };
+  const signIn = (m: MockUser) => {
+    m.user.lastLoginAt = new Date().toISOString();
+    st.meId = m.user.id;
+    st.phase = "ready";
+  };
   const detail = (r: DeployRecord): DeploymentDetail => ({ ...r.dep, projectSlug: r.slug, env: r.env, images: r.images, compose: r.compose });
   const finished = (s: Deployment["status"]) => ["live", "replaced", "failed", "superseded", "canceled"].includes(s);
 
@@ -121,7 +147,8 @@ export function mockApi(): Plugin {
     const dep: Deployment = {
       id, environmentId: e.id, commitSha: src?.dep.commitSha ?? `${(id * 2654435761 >>> 0).toString(16).padStart(8, "0")}${"ab12cd34ef56ab78cd90".repeat(2)}`.slice(0, 40),
       commitMessage: src?.dep.commitMessage ?? "Update product copy on the landing page", commitAuthor: src?.dep.commitAuthor ?? "Maya Chen",
-      trigger: o.rollbackTo ? "rollback" : p.buildMode === "actions" ? "actions" : "manual", status: "queued", error: "", rollbackOf: o.rollbackTo ?? 0,
+      trigger: o.rollbackTo ? "rollback" : p.buildMode === "actions" ? "actions" : "manual",
+      triggeredBy: me().username, status: "queued", error: "", rollbackOf: o.rollbackTo ?? 0,
       createdAt: new Date().toISOString(), startedAt: null, finishedAt: null, canRollback: false,
     };
     const rec: DeployRecord = { dep, slug, env, lines: [], offsets: [], images: src?.images ?? [], compose: composeFor(p, env), listeners: new Set(), timers: [] };
@@ -211,8 +238,84 @@ export function mockApi(): Plugin {
   on("GET", "/state", () => json({
     phase: st.phase, baseDomain: BASE_DOMAIN, version: "0.1.0",
     ...(st.phase === "install_app" ? { installUrl: "https://github.com/apps/shiplet-mock/installations/new" } : {}),
-    ...(st.phase === "ready" ? { user: { login: "maya-chen", avatarUrl: "" } } : {}),
+    ...(st.phase === "ready" ? { user: { id: me().id, login: me().username, role: me().role, allProjects: me().allProjects, kind: me().kind } } : {}),
   } satisfies State));
+  on("POST", "/login", ({ body }) => {
+    const name = String(body.username ?? "").trim().toLowerCase();
+    if (name === "ratelimit") return { status: 429, json: { error: "Too many attempts. Wait a minute and try again." }, headers: { "Retry-After": "60" } };
+    const m = st.users.find((u) => u.user.username === name && u.user.kind === "password");
+    if (!m || m.disabled || !m.hasPassword || body.password !== MOCK_PASSWORD) return fail(401, "wrong username or password");
+    signIn(m);
+    return empty();
+  });
+  on("POST", "/invite/check", ({ body }) => {
+    const m = st.users.find((u) => u.token && u.token === body.token && u.inviteExpires > Date.now() && !u.hasPassword);
+    return m ? json({ username: m.user.username, role: m.user.role }) : fail(404, "This invite link does not work.");
+  });
+  on("POST", "/invite/accept", ({ body }) => {
+    const m = st.users.find((u) => u.token && u.token === body.token && u.inviteExpires > Date.now() && !u.hasPassword);
+    if (!m) return fail(404, "This invite link does not work.");
+    const pw = String(body.password ?? "");
+    if (pw.length < 12) return fail(422, "Some values are not valid.", { password: "use at least 12 characters" });
+    if (Buffer.byteLength(pw) > 72) return fail(422, "Some values are not valid.", { password: "use at most 72 bytes" });
+    m.hasPassword = true;
+    m.token = "";
+    m.inviteExpires = 0;
+    signIn(m);
+    return empty();
+  });
+  on("GET", "/me", () => json(pub(meRow())));
+  on("POST", "/me/password", ({ body }) => {
+    if (me().kind === "github") return fail(403, "This account signs in with GitHub and has no password.");
+    if (body.current !== MOCK_PASSWORD) return fail(422, "Some values are not valid.", { current: "that is not your current password" });
+    const pw = String(body.password ?? "");
+    if (pw.length < 12) return fail(422, "Some values are not valid.", { password: "use at least 12 characters" });
+    return empty();
+  });
+
+  on("GET", "/users", () => json(st.users.map(pub)));
+  on("POST", "/users", ({ body, req }) => {
+    const b = body as unknown as UserInput;
+    const username = String(b.username ?? "").trim();
+    if (!/^[A-Za-z0-9._-]{2,39}$/.test(username)) return fail(422, "Some values are not valid.", { username: "use 2 to 39 letters, digits, dashes, underscores or dots" });
+    if (b.role !== "admin" && b.role !== "developer") return fail(422, "Some values are not valid.", { role: "choose admin or developer" });
+    if (st.users.some((u) => u.user.username.toLowerCase() === username.toLowerCase())) return fail(409, "That username is taken.");
+    const dev = b.role === "developer";
+    const m: MockUser = {
+      user: {
+        id: st.nextId.user++, username, role: b.role, kind: "password", allProjects: dev ? !!b.allProjects : true,
+        projectIds: dev && !b.allProjects ? (b.projectIds ?? []) : [], createdAt: new Date().toISOString(), lastLoginAt: null,
+      },
+      disabled: false, hasPassword: false, token: "", inviteExpires: 0,
+    };
+    st.users.push(m);
+    return json(inviteFor(m, req), 201);
+  });
+  on("PATCH", "/users/:id", ({ m, body }) => {
+    const t = userById(m[1]);
+    if (!t) return fail(404, "person not found");
+    if (t.user.role === "owner") return fail(403, "The owner cannot be changed.");
+    if (t.user.id === me().id && (body.role !== undefined || body.disabled !== undefined)) return fail(403, "You cannot change your own role or disable yourself.");
+    if (body.role === "admin" || body.role === "developer") t.user.role = body.role;
+    if (typeof body.allProjects === "boolean") t.user.allProjects = body.allProjects;
+    if (Array.isArray(body.projectIds)) t.user.projectIds = body.projectIds as number[];
+    if (t.user.role === "admin") { t.user.allProjects = true; t.user.projectIds = []; }
+    if (typeof body.disabled === "boolean") t.disabled = body.disabled;
+    return json(pub(t));
+  });
+  on("DELETE", "/users/:id", ({ m }) => {
+    const t = userById(m[1]);
+    if (!t) return fail(404, "person not found");
+    if (t.user.role === "owner" || t.user.id === me().id) return fail(403, "That person cannot be removed.");
+    st.users = st.users.filter((u) => u !== t);
+    return empty();
+  });
+  on("POST", "/users/:id/invite", ({ m, req }) => {
+    const t = userById(m[1]);
+    if (!t) return fail(404, "person not found");
+    if (t.user.role === "owner") return fail(403, "The owner signs in with GitHub.");
+    return json(inviteFor(t, req));
+  });
   on("POST", "/setup/unlock", ({ body }) => {
     if (body.code !== "123456") return fail(403, "wrong code");
     st.phase = "create_app";
@@ -241,7 +344,7 @@ export function mockApi(): Plugin {
     return "error" in r ? json({ status: "failed", error: r.error }) : json({ status: "done", result: r });
   });
 
-  on("GET", "/projects", () => json(st.projects.map(view)));
+  on("GET", "/projects", () => json(st.projects.filter(canSee).map(view)));
   on("POST", "/projects", ({ body }) => {
     const b = body as unknown as ProjectCreate;
     if (project(b.slug)) return fail(422, "Some values are not valid.", { slug: "already used" });
@@ -450,7 +553,11 @@ export function mockApi(): Plugin {
   });
   on("GET", "/job-runs/:id/log", ({ m }) => ({ status: 200, text: st.jobLogs.get(Number(m[1])) ?? "", headers: { "Content-Type": "text/plain" } }));
 
-  on("GET", "/server", () => json(serverInfo(st)));
+  on("GET", "/server", () => {
+    const info = serverInfo(st);
+    const visible = new Set(st.projects.filter(canSee).map((p) => p.slug));
+    return json({ ...info, services: info.services.filter((c) => visible.has(c.project ?? "")) });
+  });
   on("POST", "/server/cleanup", () => { setTimeout(emitChange, 500); return empty(202); });
   on("GET", "/events", ({ req, res }) => {
     res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
@@ -460,6 +567,19 @@ export function mockApi(): Plugin {
     req.on("close", () => { eventClients.delete(res); clearInterval(beat); });
     return "handled";
   });
+
+  /** The same rules the server enforces: admin-only routes answer 403, and a project you cannot see answers 404. */
+  function authorize(method: string, api: string): Result | null {
+    if (isAdmin()) return null;
+    const adminOnly = api.startsWith("/users") || api.startsWith("/repos") || api === "/server/cleanup" || (method === "POST" && api === "/projects") || (method === "DELETE" && /^\/projects\/[^/]+$/.test(api));
+    if (adminOnly) return fail(403, "Only admins can do that.");
+    const slug = /^\/projects\/([^/]+)/.exec(api)?.[1];
+    const dep = /^\/deployments\/(\d+)/.exec(api)?.[1];
+    const target = slug ?? (dep ? st.deployments.get(Number(dep))?.slug : undefined);
+    const p = target ? project(target) : undefined;
+    if (target && p && !canSee(p)) return fail(404, "not found");
+    return null;
+  }
 
   // ---------------------------------------------------------------- plumbing
   const readBody = (req: IncomingMessage) =>
@@ -473,7 +593,11 @@ export function mockApi(): Plugin {
 
   const page = () => `<!doctype html><meta charset=utf-8><title>Mock scenarios</title><body style="font:15px system-ui;max-width:32rem;margin:3rem auto;padding:0 1rem"><h1>Shiplet mock</h1><p>Scenario now: <b>${st.scenario}</b>. Setup code: 123456.</p><ul>${
     ["normal", "offline", "caddy-down", "empty", "locked", "create_app", "install_app", "login"].map((s) => `<li><a href="/__mock/scenario/${s}">${s}</a></li>`).join("")
-  }</ul><p><a href="/">Open the dashboard</a></p>`;
+  }</ul><p>Signed in as: <b>${me().username}</b> (${me().role}). View as: ${
+    (["owner", "admin", "developer"] as const).map((r) => `<a href="/__mock/role/${r}">${r}</a>`).join(" | ")
+  }</p><p>Sign-in password for password users (sam-okafor, priya-nair): <code>${MOCK_PASSWORD}</code>. Username <code>ratelimit</code> answers 429.</p><p>Open invites: ${
+    st.users.filter((u) => u.token).map((u) => `<a href="/invite#${u.token}">${u.user.username}</a>`).join(", ") || "none"
+  }</p><p><a href="/">Open the dashboard</a></p>`;
 
   return {
     name: "shiplet-mock-api",
@@ -489,14 +613,26 @@ export function mockApi(): Plugin {
           res.writeHead(302, { Location: "/" }).end();
           return;
         }
+        if (path.startsWith("/__mock/role/")) {
+          const r = path.slice("/__mock/role/".length);
+          if (r === "owner" || r === "admin" || r === "developer") { role = r; st.meId = ROLE_USER[r]; st.phase = "ready"; }
+          res.writeHead(302, { Location: "/" }).end();
+          return;
+        }
         if (path === "/__mock/github-app") { st.phase = "install_app"; res.writeHead(302, { Location: "/" }).end(); return; }
-        if (path === "/auth/login") { st.phase = "ready"; res.writeHead(302, { Location: "/" }).end(); return; }
+        if (path === "/auth/login") { st.phase = "ready"; st.meId = ROLE_USER.owner; res.writeHead(302, { Location: "/" }).end(); return; }
         if (path === "/auth/installed") { st.phase = "login"; res.writeHead(302, { Location: "/" }).end(); return; }
         if (!path.startsWith("/api/")) return next();
 
         const api = path.slice(4);
-        const gated = st.phase !== "ready" && !["/state", "/setup/unlock", "/setup/manifest"].includes(api);
+        const gated = st.phase !== "ready" && !["/state", "/setup/unlock", "/setup/manifest", "/login", "/invite/check", "/invite/accept"].includes(api);
         if (gated) { res.writeHead(401, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "sign in first" })); return; }
+
+        const denied = authorize(req.method ?? "GET", api);
+        if (denied) {
+          res.writeHead(denied.status ?? 403, { "Content-Type": "application/json" }).end(JSON.stringify(denied.json));
+          return;
+        }
 
         for (const [method, re, handler] of routes) {
           if (req.method !== method) continue;

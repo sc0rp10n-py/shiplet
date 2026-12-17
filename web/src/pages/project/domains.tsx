@@ -1,6 +1,8 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
+import type { ColumnDef } from "@tanstack/react-table";
 import { ArrowUpRight, CircleAlert, CircleCheck, Trash2 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
+import { DataTable } from "@/components/DataTable";
 import { Button } from "@/components/ui/button";
 import { Confirm } from "@/components/ui/confirm";
 import { Field, Input, Select } from "@/components/ui/form";
@@ -9,7 +11,7 @@ import { api, ApiError } from "@/lib/api";
 import { routeUrl } from "@/lib/env";
 import { envPath, queryClient } from "@/lib/queries";
 import { toast } from "@/lib/toast";
-import type { Environment } from "@/lib/types";
+import type { Environment, Route } from "@/lib/types";
 import { useProject } from "./context";
 
 const HOST = /^(?!-)([a-z0-9-]{1,63}\.)+[a-z]{2,}$/i;
@@ -27,39 +29,65 @@ export function DomainsTab() {
   });
   const routes = envData?.routes ?? [];
 
+  const columns: ColumnDef<Route>[] = [
+    {
+      id: "address",
+      accessorFn: (r) => `${r.host}${r.path && r.path !== "/" ? r.path : ""}`,
+      header: "Address",
+      cell: ({ row }) => {
+        const r = row.original;
+        return (
+          <a href={routeUrl(r)} target="_blank" rel="noreferrer noopener" className="inline-flex max-w-80 items-center gap-0.5 text-link hover:underline">
+            <span className="truncate">{r.host}{r.path && r.path !== "/" ? r.path : ""}</span>
+            <ArrowUpRight className="size-3.5 shrink-0" aria-hidden />
+          </a>
+        );
+      },
+    },
+    {
+      id: "service",
+      accessorFn: (r) => project.services.find((s) => s.id === r.serviceId)?.name ?? "",
+      header: "Service",
+      cell: ({ getValue }) => <span className="text-muted-foreground">{getValue<string>()}</span>,
+    },
+    {
+      id: "kind",
+      accessorFn: (r) => (r.custom ? "Custom domain" : "Automatic"),
+      header: "Type",
+      cell: ({ row }) => (row.original.custom ? <Badge>Custom domain</Badge> : <span className="text-xs text-muted-foreground">Automatic</span>),
+    },
+    {
+      id: "actions",
+      header: () => <span className="sr-only">Actions</span>,
+      cell: ({ row }) => {
+        const r = row.original;
+        return r.custom ? (
+          <Confirm
+            trigger={<Button size="icon-sm" variant="ghost" aria-label={`Remove ${r.host}`}><Trash2 aria-hidden /></Button>}
+            title={`Remove ${r.host}?`}
+            description="Visitors to this domain get an error right away. The automatic address keeps working."
+            confirmLabel="Remove domain"
+            danger
+            onConfirm={() => remove.mutateAsync(r.id)}
+          />
+        ) : null;
+      },
+      meta: { className: "w-12 text-right" },
+    },
+  ];
+
   return (
     <div className="flex flex-col gap-4">
-      <Panel>
-        <PanelHead title="Addresses" />
-        {routes.length === 0 ? (
-          <div className="p-3"><EmptyState title="No addresses yet">Routes are created on the first deploy. You can add your own domain below.</EmptyState></div>
-        ) : (
-          <ul className="divide-y divide-line">
-            {routes.map((r) => (
-              <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3.5 py-2 text-[13px]">
-                <a href={routeUrl(r)} target="_blank" rel="noreferrer noopener" className="inline-flex min-w-0 flex-1 basis-56 items-center gap-0.5 text-accent hover:underline">
-                  <span className="truncate">{r.host}{r.path && r.path !== "/" ? r.path : ""}</span>
-                  <ArrowUpRight className="size-3.5 shrink-0" aria-hidden />
-                </a>
-                <span className="text-muted">{project.services.find((s) => s.id === r.serviceId)?.name}</span>
-                <span className="w-32">{r.custom ? <Badge>Custom domain</Badge> : <span className="text-xs text-muted">Automatic</span>}</span>
-                {r.custom ? (
-                  <Confirm
-                    trigger={<Button size="icon" variant="ghost" aria-label={`Remove ${r.host}`}><Trash2 aria-hidden /></Button>}
-                    title={`Remove ${r.host}?`}
-                    description="Visitors to this domain get an error right away. The automatic address keeps working."
-                    confirmLabel="Remove domain"
-                    danger
-                    onConfirm={() => remove.mutateAsync(r.id)}
-                  />
-                ) : (
-                  <span className="size-8" aria-hidden />
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </Panel>
+      <section aria-labelledby="addresses-h" className="flex flex-col gap-2">
+        <h2 id="addresses-h" className="text-sm font-semibold">Addresses</h2>
+        <DataTable
+          label="Addresses"
+          columns={columns}
+          data={routes}
+          getRowId={(r) => String(r.id)}
+          empty={<EmptyState title="No addresses yet">Routes are created on the first deploy. You can add your own domain below.</EmptyState>}
+        />
+      </section>
       <AddDomain onAdded={refresh} />
       {env === "dev" && envData && <DevPassword envData={envData} />}
     </div>
@@ -128,7 +156,7 @@ function AddDomain({ onAdded }: { onAdded: () => void }) {
         </div>
         <DnsResult loading={valid && dns.isFetching} data={dns.data} host={h} shown={valid && checked === h} failed={dns.isError} />
         {add.error && !Object.keys(fields).length && <Notice tone="danger">{add.error.message}</Notice>}
-        <Button type="submit" variant="primary" className="self-start" pending={add.isPending} disabled={!valid || !serviceId}>Add domain</Button>
+        <Button type="submit" className="self-start" pending={add.isPending} disabled={!valid || !serviceId}>Add domain</Button>
       </form>
     </Panel>
   );
@@ -137,8 +165,8 @@ function AddDomain({ onAdded }: { onAdded: () => void }) {
 function DnsResult({ loading, data, host, shown, failed }: { loading: boolean; data?: { ok: boolean; expected: string[]; found: string[]; proxied: boolean }; host: string; shown: boolean; failed: boolean }) {
   return (
     <div aria-live="polite" className="min-h-5 text-[13px]">
-      {loading && <p className="text-muted">Checking DNS for {host}</p>}
-      {shown && !loading && failed && <p className="text-muted">Could not check DNS. You can still add the domain.</p>}
+      {loading && <p className="text-muted-foreground">Checking DNS for {host}</p>}
+      {shown && !loading && failed && <p className="text-muted-foreground">Could not check DNS. You can still add the domain.</p>}
       {shown && !loading && data && data.ok && (
         <p className="flex items-center gap-1.5 text-live"><CircleCheck className="size-4" aria-hidden />{host} points at this server.</p>
       )}
@@ -148,8 +176,8 @@ function DnsResult({ loading, data, host, shown, failed }: { loading: boolean; d
       {shown && !loading && data && !data.ok && !data.proxied && (
         <div className="text-warn">
           <p className="flex items-center gap-1.5"><CircleAlert className="size-4" aria-hidden />{host} does not point at this server yet.</p>
-          <p className="mt-1 text-muted">
-            Add an A record to <span className="mono text-ink">{data.expected.join(", ") || "the server address"}</span>.
+          <p className="mt-1 text-muted-foreground">
+            Add an A record to <span className="mono text-foreground">{data.expected.join(", ") || "the server address"}</span>.
             {data.found.length > 0 ? <> It now points to <span className="mono">{data.found.join(", ")}</span>.</> : " No record was found."} DNS changes can take a few minutes.
           </p>
         </div>
@@ -177,7 +205,7 @@ function DevPassword({ envData }: { envData: Environment }) {
       <PanelHead title="Dev password">
         {envData.authUser && (
           <Confirm
-            trigger={<Button size="sm">Turn off</Button>}
+            trigger={<Button size="sm" variant="outline">Turn off</Button>}
             title="Turn off the dev password?"
             description="Anyone with the address can open the dev site."
             confirmLabel="Turn off"
@@ -192,7 +220,7 @@ function DevPassword({ envData }: { envData: Environment }) {
           save.mutate({ authUser: user.trim(), authPassword: pw });
         }}
       >
-        <p className="text-[13px] text-muted">
+        <p className="text-[13px] text-muted-foreground">
           {envData.authUser ? <>Visitors need the password for <span className="mono">{envData.authUser}</span>. Enter a new one to change it.</> : "Ask visitors for a name and password before they see the dev site."}
         </p>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -200,7 +228,7 @@ function DevPassword({ envData }: { envData: Environment }) {
           <Field label="Password">{(p) => <Input {...p} type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="new-password" />}</Field>
         </div>
         {save.error && <Notice tone="danger">{save.error.message}</Notice>}
-        <Button type="submit" variant="primary" className="self-start" pending={save.isPending} disabled={!user.trim() || !pw}>
+        <Button type="submit" className="self-start" pending={save.isPending} disabled={!user.trim() || !pw}>
           {envData.authUser ? "Change password" : "Turn on password"}
         </Button>
       </form>

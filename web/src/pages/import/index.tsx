@@ -4,6 +4,7 @@ import { Check } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Notice, PageHeader } from "@/components/ui/misc";
+import { isAdmin, useMe } from "@/lib/access";
 import { defaultMainService, slugify } from "@/lib/addresses";
 import { api, ApiError } from "@/lib/api";
 import { cleanService } from "@/lib/labels";
@@ -22,6 +23,20 @@ const STEPS = ["Repository", "Services", "Values", "Deploy"];
 const initial: Draft = { repo: null, source: "", vars: [], slug: null, branch: null, buildMode: "server", main: null, deploy: true };
 
 export function ImportPage() {
+  const me = useMe();
+  // The server refuses imports from anyone else. This only avoids showing a wizard that cannot finish.
+  if (!isAdmin(me)) {
+    return (
+      <>
+        <PageHeader title="Import a repository" />
+        <Notice tone="info" title="Only admins can import repositories">Ask an admin to import it for you. Once it is a project, you can deploy and edit it here.</Notice>
+      </>
+    );
+  }
+  return <Wizard />;
+}
+
+function Wizard() {
   const { repo: repoParam } = route.useSearch();
   const navigate = useNavigate();
   const [step, setStep] = useState(0);
@@ -109,7 +124,7 @@ export function ImportPage() {
   return (
     <>
       <PageHeader title="Import a repository" sub="Four short steps. Nothing is created until the last one." />
-      <ol className="mb-6 flex flex-wrap gap-x-1 gap-y-2" aria-label="Steps">
+      <ol className="mb-6 flex flex-wrap gap-x-1 gap-y-2 rounded-lg border bg-card p-1.5 shadow-xs" aria-label="Steps">
         {STEPS.map((label, i) => {
           const done = i < step;
           const reachable = done;
@@ -119,15 +134,15 @@ export function ImportPage() {
                 type="button"
                 disabled={!reachable}
                 onClick={() => setStep(i)}
-                className={cn("flex h-8 items-center gap-2 rounded-md px-2 text-[13px] disabled:cursor-default", i === step ? "font-semibold text-ink" : "text-muted", reachable && "hover:bg-subtle hover:text-ink")}
+                className={cn("flex h-8 items-center gap-2 rounded-md px-2 text-[13px] disabled:cursor-default", i === step ? "font-semibold text-foreground" : "text-muted-foreground", reachable && "hover:bg-muted hover:text-foreground")}
               >
-                <span className={cn("grid size-5 place-items-center rounded-full border text-xs", i === step ? "border-ink bg-ink text-bg" : done ? "border-live text-live" : "border-line-strong")}>
+                <span className={cn("grid size-5 place-items-center rounded-full border text-xs", i === step ? "border-primary bg-primary text-primary-foreground" : done ? "border-live text-live" : "border-input")}>
                   {done ? <Check className="size-3" strokeWidth={3} aria-hidden /> : i + 1}
                 </span>
                 {label}
                 {done && <span className="sr-only"> (done)</span>}
               </button>
-              {i < STEPS.length - 1 && <span aria-hidden className="mx-1 hidden h-px w-5 bg-line-strong sm:block" />}
+              {i < STEPS.length - 1 && <span aria-hidden className="mx-1 hidden h-px w-5 bg-border sm:block" />}
             </li>
           );
         })}
@@ -160,14 +175,14 @@ export function ImportPage() {
       {step === 0 && repo?.archived && <Notice tone="warn" className="mt-3">Archived repositories are read-only on GitHub. Pick another one.</Notice>}
       {startScan.error && <Notice tone="danger" className="mt-3">{startScan.error.message}</Notice>}
 
-      <div className="sticky bottom-0 -mx-4 mt-6 flex items-center gap-2 border-t border-line bg-bg/95 px-4 py-3 backdrop-blur-sm">
-        {step === 0 ? <Link to="/" className="text-[13px] text-muted hover:text-ink hover:underline">Cancel</Link> : <Button onClick={() => setStep(step - 1)}>Back</Button>}
+      <div className="sticky bottom-0 -mx-4 mt-6 flex items-center gap-2 border-t bg-background/95 px-4 py-3 backdrop-blur-sm">
+        {step === 0 ? <Link to="/" className="text-[13px] text-muted-foreground hover:text-foreground hover:underline">Cancel</Link> : <Button variant="outline" onClick={() => setStep(step - 1)}>Back</Button>}
         <span className="flex-1" />
-        {step === 0 && <Button variant="primary" disabled={!canNext} pending={startScan.isPending} onClick={() => startScan.mutate()}>Scan repository</Button>}
-        {step === 1 && <Button variant="primary" disabled={!canNext} onClick={() => setStep(2)}>Continue to values</Button>}
-        {step === 2 && <Button variant="primary" onClick={() => setStep(3)}>{liveVars.length ? "Continue" : "Skip for now"}</Button>}
+        {step === 0 && <Button disabled={!canNext} pending={startScan.isPending} onClick={() => startScan.mutate()}>Scan repository</Button>}
+        {step === 1 && <Button disabled={!canNext} onClick={() => setStep(2)}>Continue to values</Button>}
+        {step === 2 && <Button onClick={() => setStep(3)}>{liveVars.length ? "Continue" : "Skip for now"}</Button>}
         {step === 3 && (
-          <Button variant="primary" disabled={!canNext} pending={create.isPending} onClick={() => create.mutate()}>
+          <Button disabled={!canNext} pending={create.isPending} onClick={() => create.mutate()}>
             {d.buildMode === "server" && d.deploy ? "Create project and deploy" : "Create project"}
           </Button>
         )}

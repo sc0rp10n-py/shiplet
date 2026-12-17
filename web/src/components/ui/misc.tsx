@@ -2,7 +2,10 @@ import { CircleAlert, CircleCheck, Copy, Info, TriangleAlert, Check } from "luci
 import { useState, useSyncExternalStore, type ReactNode } from "react";
 import { exactTime, timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { Button } from "./button";
+import { Badge as BadgeBase } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Skeleton as SkeletonBase } from "@/components/ui/skeleton";
 
 // One shared clock so every "5 min ago" on screen updates together.
 let tick = Date.now();
@@ -63,19 +66,19 @@ export function Notice({
   return (
     <div
       role={tone === "danger" ? "alert" : "status"}
-      className={cn("flex flex-wrap items-start gap-x-2.5 gap-y-2 rounded-md border px-3 py-2 text-[13px]", t.cls, className)}
+      className={cn("flex flex-wrap items-start gap-x-2.5 gap-y-2 rounded-lg border px-3 py-2.5 text-sm", t.cls, className)}
     >
       <Icon className={cn("mt-0.5 size-4 shrink-0", t.color)} aria-hidden />
       <div className="min-w-0 flex-1 basis-56">
         {title && <p className="font-medium">{title}</p>}
-        {children && <div className={cn(title && "mt-0.5 text-ink/85")}>{children}</div>}
+        {children && <div className={cn(title && "mt-0.5 text-foreground/80")}>{children}</div>}
       </div>
       {action && <div className="ml-auto shrink-0 pl-[26px] sm:pl-0">{action}</div>}
     </div>
   );
 }
 
-export const Skeleton = ({ className }: { className?: string }) => <div className={cn("skeleton", className)} aria-hidden />;
+export const Skeleton = ({ className }: { className?: string }) => <SkeletonBase className={className} aria-hidden />;
 
 export function LoadingRows({ rows = 3, h = "h-14" }: { rows?: number; h?: string }) {
   return (
@@ -89,9 +92,9 @@ export function LoadingRows({ rows = 3, h = "h-14" }: { rows?: number; h?: strin
 
 export function EmptyState({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
   return (
-    <div className="rounded-lg border border-dashed border-line-strong px-4 py-8 text-center">
+    <div className="rounded-lg border border-dashed px-4 py-10 text-center">
       <p className="font-medium">{title}</p>
-      {children && <p className="mx-auto mt-1 max-w-md text-[13px] text-muted">{children}</p>}
+      {children && <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">{children}</p>}
       {action && <div className="mt-3 flex justify-center">{action}</div>}
     </div>
   );
@@ -102,21 +105,24 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () =>
     <Notice
       tone="danger"
       title="Could not load this"
-      action={onRetry && <Button size="sm" onClick={onRetry}>Try again</Button>}
+      action={onRetry && <Button variant="outline" size="sm" onClick={onRetry}>Try again</Button>}
     >
       {error instanceof Error ? error.message : "Something went wrong."}
     </Notice>
   );
 }
 
+/** A bordered box. Built on Card with its padding removed, so rows and tables can go edge to edge. */
 export function Panel({ className, children }: { className?: string; children: ReactNode }) {
-  return <section className={cn("rounded-lg border border-line bg-surface", className)}>{children}</section>;
+  return (
+    <Card className={cn("gap-0 rounded-lg py-0 shadow-none", className)}>{children}</Card>
+  );
 }
 
 export function PanelHead({ title, children, id }: { title: ReactNode; children?: ReactNode; id?: string }) {
   return (
-    <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 border-b border-line px-3.5 py-2">
-      <h2 id={id} className="text-[13px] font-semibold">
+    <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 border-b px-3.5 py-2">
+      <h2 id={id} className="text-sm font-semibold">
         {title}
       </h2>
       {children && <div className="flex items-center gap-2">{children}</div>}
@@ -128,8 +134,8 @@ export function PageHeader({ title, sub, children }: { title: ReactNode; sub?: R
   return (
     <div className="mb-5 flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
       <div className="min-w-0">
-        <h1 className="text-[22px] font-semibold leading-tight">{title}</h1>
-        {sub && <p className="mt-0.5 text-[13px] text-muted">{sub}</p>}
+        <h1 className="text-2xl font-semibold leading-tight">{title}</h1>
+        {sub && <p className="mt-0.5 text-sm text-muted-foreground">{sub}</p>}
       </div>
       {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
     </div>
@@ -138,16 +144,16 @@ export function PageHeader({ title, sub, children }: { title: ReactNode; sub?: R
 
 export function Badge({ children, tone = "neutral", className }: { children: ReactNode; tone?: "neutral" | "warn" | "info" | "danger" | "ok"; className?: string }) {
   const map = {
-    neutral: "border-line-strong text-muted",
-    warn: "border-warn/50 text-warn bg-warn-bg",
-    info: "border-info/40 text-info bg-info-bg",
-    danger: "border-danger/50 text-danger bg-danger-bg",
-    ok: "border-live/40 text-live bg-live-bg",
+    neutral: "text-muted-foreground",
+    warn: "border-warn/50 bg-warn-bg text-warn",
+    info: "border-info/40 bg-info-bg text-info",
+    danger: "border-danger/50 bg-danger-bg text-danger",
+    ok: "border-live/40 bg-live-bg text-live",
   };
   return (
-    <span className={cn("inline-flex items-center gap-1 whitespace-nowrap rounded-sm border px-1.5 py-px text-xs font-medium", map[tone], className)}>
+    <BadgeBase variant="outline" className={cn("rounded-md px-1.5 py-px", map[tone], className)}>
       {children}
-    </span>
+    </BadgeBase>
   );
 }
 
@@ -155,6 +161,7 @@ export function CopyButton({ text, label = "Copy", className }: { text: string |
   const [done, setDone] = useState(false);
   return (
     <Button
+      variant="outline"
       size="sm"
       className={className}
       onClick={async () => {
@@ -175,18 +182,18 @@ export function CopyButton({ text, label = "Copy", className }: { text: string |
 
 export function CodeBlock({ children, className }: { children: string; className?: string }) {
   return (
-    <pre className={cn("max-h-96 overflow-auto rounded-md border border-line bg-subtle p-3 text-xs leading-relaxed", className)}>
+    <pre className={cn("max-h-96 overflow-auto rounded-md border bg-muted p-3 text-xs leading-relaxed", className)}>
       <code>{children}</code>
     </pre>
   );
 }
 
 export function Kbd({ children }: { children: ReactNode }) {
-  return <kbd className="rounded-sm border border-line-strong bg-subtle px-1 text-[11px]">{children}</kbd>;
+  return <kbd className="rounded-sm border bg-muted px-1 text-[11px]">{children}</kbd>;
 }
 
 export const ExternalLink = ({ href, children, className }: { href: string; children: ReactNode; className?: string }) => (
-  <a href={href} target="_blank" rel="noreferrer noopener" className={cn("text-accent underline underline-offset-2 hover:no-underline", className)}>
+  <a href={href} target="_blank" rel="noreferrer noopener" className={cn("text-link underline underline-offset-2 hover:no-underline", className)}>
     {children}
   </a>
 );

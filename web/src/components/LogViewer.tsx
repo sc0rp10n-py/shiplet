@@ -95,16 +95,16 @@ export function LogViewer({
   }
 
   return (
-    <div className={cn("flex min-h-0 flex-col overflow-hidden rounded-lg border border-line", className)}>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-surface px-3 py-1.5 text-xs text-muted">
-        <span role="status" aria-live="polite" className="font-medium text-ink">
+    <div className={cn("flex min-h-0 flex-col overflow-hidden rounded-lg border", className)}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground">
+        <span role="status" aria-live="polite" className="font-medium text-foreground">
           {streamText[state]}
         </span>
         <span>{count.toLocaleString()} lines</span>
         {buffer.droppedLines > 0 && <span>First {buffer.droppedLines.toLocaleString()} lines hidden</span>}
         <span className="ml-auto flex items-center gap-2">
           {!follow && (
-            <Button size="sm" variant="primary" onClick={jump}>
+            <Button size="sm" variant="default" onClick={jump}>
               <ArrowDownToLine aria-hidden /> Jump to end
             </Button>
           )}
@@ -121,13 +121,13 @@ export function LogViewer({
         className="log relative min-h-0 flex-1 overflow-auto"
       >
         {count === 0 ? (
-          <p className="px-3 py-2 text-muted">{emptyText}</p>
+          <p className="px-3 py-2 text-[#8b9a9f]">{emptyText}</p>
         ) : (
           <div style={{ height: count * LINE_H, position: "relative", minWidth: "100%" }}>{rows}</div>
         )}
       </div>
       {!follow && (
-        <p className="border-t border-line bg-surface px-3 py-1 text-xs text-muted">Paused at your position. New output keeps arriving below.</p>
+        <p className="border-t bg-muted/40 px-3 py-1 text-xs text-muted-foreground">Paused at your position. New output keeps arriving below.</p>
       )}
     </div>
   );

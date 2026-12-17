@@ -28,10 +28,10 @@ export function DeployStep(p: Props) {
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
       <div className="flex flex-col gap-4">
         <Field label="Project name" error={p.slugError || p.serverErrors.slug} hint="Used in the address. Lowercase letters, numbers and dashes.">
-          {(f) => <Input {...f} value={p.slug} onChange={(e) => p.onChange({ slug: e.target.value.toLowerCase() })} className="mono" spellCheck={false} autoCapitalize="none" />}
+          {(f) => <Input {...f} value={p.slug} onChange={(e) => p.onChange({ slug: e.target.value.toLowerCase() })} className="font-mono" spellCheck={false} autoCapitalize="none" />}
         </Field>
         <Field label="Production branch" error={p.serverErrors.branch} hint="Pushes to this branch deploy to production.">
-          {(f) => <Input {...f} value={p.branch} onChange={(e) => p.onChange({ branch: e.target.value })} className="mono" spellCheck={false} />}
+          {(f) => <Input {...f} value={p.branch} onChange={(e) => p.onChange({ branch: e.target.value })} className="font-mono" spellCheck={false} />}
         </Field>
         {webs.length > 1 && (
           <Field label="Main web service" hint="This one gets the plain project address. The others get their name added.">
@@ -68,16 +68,16 @@ export function DeployStep(p: Props) {
         <PanelHead title="Addresses it will get" />
         <div className="flex flex-col gap-3 p-3.5 text-[13px]">
           <div>
-            <p className="text-xs font-medium text-muted">Production</p>
-            {prod.length === 0 ? <p className="mt-1 text-muted">No public service, so no address.</p> : (
-              <ul className="mt-1 flex flex-col gap-1">{prod.map((a) => <li key={a.host}><span className="mono break-all">{a.host}</span> <span className="text-muted">{a.service}</span></li>)}</ul>
+            <p className="text-xs font-medium text-muted-foreground">Production</p>
+            {prod.length === 0 ? <p className="mt-1 text-muted-foreground">No public service, so no address.</p> : (
+              <ul className="mt-1 flex flex-col gap-1">{prod.map((a) => <li key={a.host}><span className="font-mono break-all">{a.host}</span> <span className="text-muted-foreground">{a.service}</span></li>)}</ul>
             )}
           </div>
           <div>
-            <p className="text-xs font-medium text-muted">Dev, if you turn it on later</p>
-            <ul className="mt-1 flex flex-col gap-1 text-muted">{dev.map((a) => <li key={a.host} className="mono break-all">{a.host}</li>)}</ul>
+            <p className="text-xs font-medium text-muted-foreground">Dev, if you turn it on later</p>
+            <ul className="mt-1 flex flex-col gap-1 text-muted-foreground">{dev.map((a) => <li key={a.host} className="font-mono break-all">{a.host}</li>)}</ul>
           </div>
-          <p className="border-t border-line pt-2 text-xs text-muted">
+          <p className="border-t border-border pt-2 text-xs text-muted-foreground">
             {p.services.length} {p.services.length === 1 ? "service" : "services"}, {p.varCount} {p.varCount === 1 ? "value" : "values"}. You can add your own domain after the import.
           </p>
         </div>
