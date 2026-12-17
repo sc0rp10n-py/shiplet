@@ -21,6 +21,9 @@ type NewProject struct {
 	Services      []core.Service // ID, ProjectID and UpdatedAt are ignored
 	Routes        []NewRoute
 	EnvVars       []NewEnvVar
+	// GrantUserID, when set, is assigned the new project, so a developer
+	// who is limited to assigned projects can use what they just imported.
+	GrantUserID int64
 }
 
 // NewRoute is a route given by service name, since IDs do not exist yet.
@@ -117,6 +120,13 @@ func (s *Store) CreateProject(ctx context.Context, np NewProject) (core.Project,
 			}
 			if err := upsertEnvVar(ctx, tx, core.EnvVar{ProjectID: projectID, Env: v.Env, ServiceID: svcID,
 				Key: v.Key, Ciphertext: v.Ciphertext, BuildTime: v.BuildTime}, now); err != nil {
+				return err
+			}
+		}
+
+		if np.GrantUserID != 0 {
+			if _, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO user_projects (user_id, project_id) VALUES (?, ?)",
+				np.GrantUserID, projectID); err != nil {
 				return err
 			}
 		}
