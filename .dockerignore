@@ -1,0 +1,10 @@
+.git
+.agent
+.env
+bin
+data
+backups
+examples
+docs
+web/node_modules
+web/dist

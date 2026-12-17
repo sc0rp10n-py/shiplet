@@ -1,0 +1,168 @@
+# Shiplet
+
+Deploy your Git repos to your own server. Connect GitHub, import a repo, and
+every push goes live with HTTPS on its own subdomain. Everything runs with
+Docker Compose.
+
+- **Any repo layout:** one app, a monorepo, or frontend, backend and scripts in
+  separate folders. Next.js, React (Vite), FastAPI, Flask and Fastify need no
+  Dockerfile. Anything else works with your own Dockerfile or Compose file.
+- **No downtime:** the new version starts next to the old one and gets traffic
+  only after its health check passes. If it fails, the old one keeps running.
+- **Two environments:** `main` goes to production, `dev` to a second live copy
+  with its own values and data.
+- **Builds where you want:** on the server, or in GitHub Actions.
+- **Small:** one Go binary in two containers, SQLite, no extra services.
+
+It is made for one person and one server. There are no teams and no cluster.
+
+## Install
+
+You need a Linux server with Docker Compose v2, `git`, `make` and `bash`, ports
+80 and 443 open, and a domain.
+
+**1. DNS.** Point `*.example.com` at the server with an A record.
+
+**2. Caddy.** Shiplet publishes sites through a small Caddy setup that other
+projects on the server can share. If it is not running yet:
+
+```bash
+git clone https://github.com/sc0rp10n-py/caddy.git /opt/caddy
+make -C /opt/caddy init EMAIL=you@example.com
+make -C /opt/caddy up
+```
+
+Then let Linux hand over new connections when Caddy reloads. Without this, a
+visitor who connects at the exact moment of a deploy can get an error:
+
+```bash
+echo 'net.ipv4.tcp_migrate_req = 1' > /etc/sysctl.d/60-caddy-reload.conf
+sysctl -p /etc/sysctl.d/60-caddy-reload.conf
+```
+
+**3. Shiplet.**
+
+```bash
+git clone https://github.com/sc0rp10n-py/shiplet.git /opt/shiplet && cd /opt/shiplet
+make init DOMAIN=example.com
+make up
+```
+
+`make up` prints an address and a one-time code. Open the address, enter the
+code, and follow the steps: create your own GitHub App (two clicks, read-only
+access to code), install it on the repos you want, and log in. The first
+account to log in is the only one that ever can.
+
+## Deploy a project
+
+1. Choose **Import** and pick a repo.
+2. Check the services Shiplet found. Each has a type:
+
+   | Type | Use it for | On deploy |
+   |---|---|---|
+   | Web | Sites and APIs | Swapped without downtime |
+   | Worker | Queues, bots, long-running scripts | Stopped, then replaced |
+   | Job | Scheduled scripts | The next run uses the new version |
+   | Data | Databases from your Compose file | Left alone unless its config changes |
+
+3. Paste your `.env` for production, and for dev if you use it.
+4. Deploy.
+
+Your app must listen on `0.0.0.0` and on the port in `$PORT`. The templates
+take care of that.
+
+**Addresses.** The main web service gets `myapp.example.com`, others
+`myapp-api.example.com`, and dev `myapp-dev.example.com`. You can add your own
+domains, or put a service on a path such as `/api/*`.
+
+**Your own Compose file.** Pick it during import. Shiplet replaces published
+ports, sets limits, and refuses options that reach the host, such as
+`privileged` or the Docker socket. To allow one for a project you trust, edit
+`/etc/shiplet/policy.yml` on the server; see
+[policy.example.yml](policy.example.yml).
+
+**Values.** They are encrypted and never shown again. Turn on "available at
+build" for those the build needs. Anything named `NEXT_PUBLIC_` or `VITE_` ends
+up in the browser, so never put a secret there.
+
+**Migrations.** Set a release command, for example `alembic upgrade head`. It
+runs once per deploy, before the new version gets traffic. A rollback does not
+undo it.
+
+## Build in GitHub Actions
+
+Useful when the server is small. In the project's settings, switch builds to
+GitHub Actions and commit the workflow file through the link shown there. It
+builds the images, pushes them to GitHub's registry, and tells Shiplet to
+deploy them. No secrets are stored in the repo: GitHub signs a short-lived
+token that proves which repo and branch is calling.
+
+## Everyday commands
+
+| Command | |
+|---|---|
+| `make update` | Pull the latest version and restart. Your apps keep running |
+| `make logs` | Follow Shiplet's own logs |
+| `make backup` | Save the database and keys to `backups/` |
+| `make restore FILE=...` | Restore them |
+| `make down` | Stop Shiplet. Your apps keep running |
+
+> [!IMPORTANT]
+> Backups hold your encryption keys, so store them safely. They do **not**
+> include your apps' databases or uploads. Back those up yourself.
+
+Settings are in `.env`, with comments. Run `make up` after a change.
+
+## How it works
+
+```text
+GitHub ──webhook──▶ web ──queue (SQLite)──▶ worker ──▶ Docker
+Browser ─────────▶  │                        │
+                    no Docker, can only      builds, starts containers,
+                    encrypt secrets          updates Caddy
+```
+
+The web process is the part exposed to the internet, so it is not root, has no
+access to Docker, and cannot decrypt your values. The worker can, and listens on
+no port.
+
+That limits the damage of a bug in the dashboard, but does not remove it: whoever
+controls the dashboard can still deploy code that reads a project's values. Also
+remember that everything you deploy shares one kernel. Only deploy repos you
+trust.
+
+## Good to know
+
+- **Builds use memory.** They are capped at 2 GB by default, so use a server
+  with 4 GB or more, or build in GitHub Actions.
+- **Two versions run at once** for a few seconds during a deploy. Web services
+  need memory for both, and database changes should work with the old code too.
+- **HTTP/1.1 clients** that open a new connection at the exact moment of a swap
+  can see it closed and need to retry. Browsers use HTTP/2 and are not affected.
+- **Calls between services** inside a project may reach a container that is
+  still starting during a swap. Retry them.
+- **Cloudflare:** set SSL mode to *Full (strict)*, and follow the Caddy setup's
+  notes on proxy mode.
+
+## Development
+
+```bash
+make dev       # dashboard with mock data on http://localhost:5173
+make test      # unit tests
+make test-e2e CADDY_DIR=../caddy   # real deploys in a throwaway Docker box
+make test-stack CADDY_DIR=../caddy # the whole app there, with a fake GitHub
+```
+
+| Folder | |
+|---|---|
+| `cmd/shiplet` | Commands: `web`, `worker`, `backup` and so on |
+| `internal/rollout` | Deploy, swap, undo, recover |
+| `internal/compose` | Compose rendering and safety rules |
+| `internal/scan`, `templates` | Detecting frameworks, and their Dockerfiles |
+| `internal/auth`, `internal/github` | Login, GitHub App, webhooks |
+| `internal/ci`, `action` | GitHub Actions builds |
+| `web` | Dashboard |
+
+## License
+
+[MIT](LICENSE)

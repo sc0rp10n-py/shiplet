@@ -1,0 +1,54 @@
+name: ignored-by-shiplet
+services:
+  web:
+    build:
+      context: ./web
+      args:
+        API_URL: ${API_URL:-http://api:8000}
+        BUILD_MODE:
+      target: runner
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: production
+      API_URL: http://api:8000
+    depends_on: [api]
+    container_name: realistic-web
+  api:
+    build:
+      context: .
+      dockerfile: api/Dockerfile
+    ports: ["8000:8000"]
+    expose: ["8000"]
+    environment:
+      DATABASE_URL: postgres://app:${DB_PASSWORD}@db:5432/app
+      LABEL_ME: 'quote " and $$dollar'
+    env_file:
+      - path: .env.api
+        required: false
+    volumes:
+      - ./deploy/config.json:/etc/app/config.json
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8000/health"]
+      interval: 10s
+  worker:
+    build: ./worker
+    environment:
+      DATABASE_URL: postgres://app:${DB_PASSWORD}@db:5432/app
+    volumes:
+      - ./uploads:/uploads
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_USER: app
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app"]
+volumes:
+  dbdata:

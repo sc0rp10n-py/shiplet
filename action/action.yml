@@ -1,0 +1,17 @@
+name: Shiplet deploy
+description: Build images here and deploy them to your Shiplet server.
+inputs:
+  url:
+    description: Address of your Shiplet dashboard
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: docker/setup-buildx-action@v3
+    - shell: bash
+      env:
+        SHIPLET_URL: ${{ inputs.url }}
+        REGISTRY_TOKEN: ${{ github.token }}
+        REGISTRY_USER: ${{ github.actor }}
+        REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+      run: '"$GITHUB_ACTION_PATH/deploy.sh"'

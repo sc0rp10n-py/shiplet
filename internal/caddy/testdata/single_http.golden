@@ -1,0 +1,6 @@
+# Managed by Shiplet (site myapp-prod). Changes are overwritten.
+
+http://myapp.example.com {
+	encode zstd gzip
+	import app 127.0.0.1:20000
+}

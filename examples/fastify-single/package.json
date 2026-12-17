@@ -1,0 +1,12 @@
+{
+  "name": "fastify-single",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "fastify": "^5.12.10"
+  }
+}

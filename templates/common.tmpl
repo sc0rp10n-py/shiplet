@@ -1,0 +1,35 @@
+{{- define "nodeBuild" -}}
+FROM node:{{.TC.NodeVersion}}-alpine AS build
+ENV {{.CacheEnv}}={{.CacheDir}} \
+    PATH={{.NodePath}}:$PATH
+WORKDIR {{.InstallDir}}
+{{if .Workspace -}}
+# The lockfile is at the context root and installs need every member's
+# package.json, so the whole context comes first.
+COPY . /app/
+{{else -}}
+COPY {{.Manifests}} ./
+{{end -}}
+{{if .PMSetup}}{{run .PMSetup}}
+{{end -}}
+{{runEnv .TC.InstallCommand .CacheMount}}
+{{if not .Workspace}}COPY . /app/
+{{end -}}
+WORKDIR {{.AppDir}}
+{{if .TC.BuildCommand}}{{runBld .TC.BuildCommand}}
+{{end -}}
+{{- end -}}
+
+{{- define "nodeRuntime" -}}
+FROM node:{{.TC.NodeVersion}}-alpine AS runtime
+ENV NODE_ENV=production \
+    PORT={{.TC.Port}} \
+    PATH={{.NodePath}}:$PATH
+COPY --from=build --chown=node:node /app/ /app/
+{{if .PMRuntime}}{{run .PMRuntime}}
+{{end -}}
+WORKDIR {{.AppDir}}
+USER node
+EXPOSE {{.TC.Port}}
+CMD {{execCmd "sh" "-c" .Start}}
+{{- end -}}

@@ -1,0 +1,17 @@
+# Managed by Shiplet (site shop-prod). Changes are overwritten.
+
+admin.example.com {
+	encode zstd gzip
+	import app 127.0.0.1:20004
+}
+
+shop.example.com {
+	encode zstd gzip
+	import app /api/v2/* 127.0.0.1:20002
+	import app /api/v2 127.0.0.1:20002
+	import app /static/* 127.0.0.1:20003
+	import app /static 127.0.0.1:20003
+	import app /api/* 127.0.0.1:20001
+	import app /api 127.0.0.1:20001
+	import app 127.0.0.1:20000
+}

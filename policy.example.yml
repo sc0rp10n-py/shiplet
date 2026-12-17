@@ -1,0 +1,15 @@
+# Exceptions to what a project's Compose file may do. Copy to
+# /etc/shiplet/policy.yml (or CONFIG_DIR) and restart the worker.
+#
+# Each of these can give an app control over the whole server. They can only
+# be set in this file, never in the dashboard.
+projects:
+  myapp:
+    # privileged: true
+    # docker_socket: true
+    # host_network: true
+    # host_namespaces: true
+    # external: true              # volumes and networks of other projects
+    # capabilities: [NET_ADMIN]
+    # devices: [/dev/dri, gpus]
+    # host_paths: [/srv/media]

@@ -1,0 +1,14 @@
+[tool.poetry]
+name = "poetry-fastapi"
+version = "1.0.0"
+description = "fixture"
+authors = ["Shiplet <noreply@example.com>"]
+package-mode = false
+
+[tool.poetry.dependencies]
+python = "^3.11"
+fastapi = ">=0.115"
+
+[build-system]
+requires = ["poetry-core>=2.0"]
+build-backend = "poetry.core.masonry.api"

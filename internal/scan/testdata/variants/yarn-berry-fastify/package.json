@@ -1,0 +1,13 @@
+{
+  "name": "yarn-berry-fastify",
+  "version": "1.0.0",
+  "private": true,
+  "packageManager": "yarn@4.10.3",
+  "type": "module",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "fastify": "^5.12.10"
+  }
+}

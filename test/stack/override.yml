@@ -1,0 +1,7 @@
+# Makes the containers believe that the fake is github.com.
+x-fake: &fake
+  extra_hosts: ["github.com:10.99.0.1", "api.github.com:10.99.0.1"]
+  volumes: ["./ca.pem:/etc/ssl/certs/ca-certificates.crt:ro"]
+services:
+  web: *fake
+  worker: *fake

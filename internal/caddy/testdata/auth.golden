@@ -1,0 +1,11 @@
+# Managed by Shiplet (site myapp-dev). Changes are overwritten.
+
+http://myapp-dev.example.com {
+	encode zstd gzip
+	basic_auth {
+		dev.user_1 $2a$04$5yLJBQhBU/e./VJU1yDbH.ngbdGuj7d1GSv3zKYDu6TGgJOFHX4Cu
+	}
+	import app /api/* 127.0.0.1:20011
+	import app /api 127.0.0.1:20011
+	import app 127.0.0.1:20010
+}

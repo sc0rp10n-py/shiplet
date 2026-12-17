@@ -1,0 +1,14 @@
+.env
+/bin/
+/dist/
+/data/
+/backups/
+node_modules/
+web/dist/*
+!web/dist/.gitkeep
+*.db
+*.db-shm
+*.db-wal
+.DS_Store
+coverage.out
+/.agent/

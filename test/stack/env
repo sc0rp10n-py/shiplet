@@ -1,0 +1,6 @@
+BASE_DOMAIN=apps.localhost
+SCHEME=http
+CADDY_DIR=/opt/caddy
+DATA_DIR=/var/lib/shiplet
+CONFIG_DIR=/etc/shiplet
+BUILD_MEMORY_MB=1800

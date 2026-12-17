@@ -1,0 +1,400 @@
+openapi: 3.1.0
+info:
+  title: Shiplet API
+  version: "1"
+  description: |
+    Used by the dashboard. All paths are under /api. JSON in and out.
+    Errors: `{ "error": "message", "fields": { "slug": "already used" } }`.
+    Every request that changes something needs the `Origin` header to match the
+    dashboard and a session cookie. 401 = log in, 404 = not found,
+    409 = conflict, 422 = invalid input (see `fields`).
+    Times are RFC 3339. Lists are never null.
+servers: [{ url: /api }]
+paths:
+  # ------------------------------------------------------------ setup, login
+  /state:
+    get:
+      summary: What the dashboard should show first. No login needed.
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/State" } } } }
+  /setup/unlock:
+    post:
+      summary: Exchange the one-time setup code for a short setup cookie.
+      requestBody: { content: { application/json: { schema: { type: object, required: [code], properties: { code: { type: string } } } } } }
+      responses: { "204": {}, "403": {}, "429": {} }
+  /setup/manifest:
+    post:
+      summary: |
+        Build the GitHub App manifest. The browser then submits `manifest` as a
+        form POST to `action`. `organization` is optional.
+      requestBody: { content: { application/json: { schema: { type: object, properties: { organization: { type: string } } } } } }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { type: object, required: [action, manifest], properties: { action: { type: string }, manifest: { type: string } } }
+  # Browser redirects, outside /api: GET /auth/app-created, GET /auth/login,
+  # GET /auth/callback, GET /auth/installed. Webhook: POST /hooks/github.
+  /logout: { post: { responses: { "204": {} } } }
+
+  # ------------------------------------------------------------ repos
+  /repos:
+    get:
+      summary: Repositories the app can read, newest push first.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [repos, syncing, installUrl]
+                properties:
+                  repos: { type: array, items: { $ref: "#/components/schemas/Repo" } }
+                  syncing: { type: boolean }
+                  installUrl: { type: string, description: GitHub page to add or remove repositories }
+  /repos/sync: { post: { responses: { "202": {} } } }
+  /repos/{repoId}/scan:
+    post:
+      summary: Start a scan. Poll with GET.
+      requestBody: { content: { application/json: { schema: { type: object, properties: { branch: { type: string } } } } } }
+      responses: { "202": {} }
+    get:
+      parameters: [{ in: query, name: branch, schema: { type: string } }]
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/Scan" } } } }
+
+  # ------------------------------------------------------------ projects
+  /projects:
+    get:
+      responses:
+        "200": { content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ProjectSummary" } } } } }
+    post:
+      summary: Import a repo. Deploys prod unless `deploy` is false or the project builds with Actions.
+      requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/ProjectCreate" } } } }
+      responses:
+        "201": { content: { application/json: { schema: { $ref: "#/components/schemas/ProjectDetail" } } } }
+  /projects/{slug}:
+    get:
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/ProjectDetail" } } } }
+    patch:
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { buildMode: { $ref: "#/components/schemas/BuildMode" } } }
+      responses:
+        "200": { content: { application/json: { schema: { $ref: "#/components/schemas/ProjectDetail" } } } }
+    delete:
+      summary: Stop and remove everything. Volumes are kept unless deleteData is true.
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, required: [confirm], properties: { confirm: { type: string, description: The project slug }, deleteData: { type: boolean } } }
+      responses: { "202": {} }
+  /projects/{slug}/services:
+    post:
+      requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/ServiceInput" } } } }
+      responses: { "201": { content: { application/json: { schema: { $ref: "#/components/schemas/Service" } } } } }
+  /projects/{slug}/services/{serviceId}:
+    put:
+      requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/ServiceInput" } } } }
+      responses: { "200": { content: { application/json: { schema: { $ref: "#/components/schemas/Service" } } } } }
+    delete: { responses: { "204": {} } }
+  /projects/{slug}/workflow:
+    get:
+      summary: GitHub Actions workflow file and the prefilled link to commit it.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { type: object, required: [path, content, commitUrl, runsUrl], properties: { path: { type: string }, content: { type: string }, commitUrl: { type: string }, runsUrl: { type: string } } }
+
+  # ------------------------------------------------------------ environments
+  /projects/{slug}/envs/{env}:
+    patch:
+      summary: |
+        Enabling deploys the branch head. Disabling stops the containers and
+        keeps volumes. Setting authPassword turns on the password; authUser ""
+        turns it off.
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { enabled: { type: boolean }, branch: { type: string }, authUser: { type: string }, authPassword: { type: string } } }
+      responses: { "200": { content: { application/json: { schema: { $ref: "#/components/schemas/Environment" } } } } }
+  /projects/{slug}/envs/{env}/vars:
+    get:
+      summary: Keys only. Values can never be read back.
+      responses: { "200": { content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/EnvVar" } } } } } }
+    put:
+      summary: |
+        Add or replace values. `dotenv` is parsed as a .env file and merged
+        with `vars`. Nothing changes on the server until the next deploy.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                serviceId: { type: integer, description: 0 = shared }
+                dotenv: { type: string }
+                vars: { type: array, items: { $ref: "#/components/schemas/EnvVarInput" } }
+      responses: { "200": { content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/EnvVar" } } } } } }
+  /projects/{slug}/envs/{env}/vars/{id}: { delete: { responses: { "204": {} } } }
+  /projects/{slug}/envs/{env}/routes:
+    post:
+      summary: Add a route. Applied right away when the service is live.
+      requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/RouteInput" } } } }
+      responses: { "201": { content: { application/json: { schema: { $ref: "#/components/schemas/Route" } } } } }
+  /projects/{slug}/envs/{env}/routes/{id}: { delete: { responses: { "204": {} } } }
+  /dns-check:
+    get:
+      summary: Does this host resolve to this server?
+      parameters: [{ in: query, name: host, required: true, schema: { type: string } }]
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { type: object, required: [ok, expected, found, proxied], properties: { ok: { type: boolean }, expected: { type: array, items: { type: string } }, found: { type: array, items: { type: string } }, proxied: { type: boolean, description: Points at Cloudflare } } }
+
+  # ------------------------------------------------------------ deployments
+  /projects/{slug}/envs/{env}/deployments:
+    get:
+      parameters:
+        - { in: query, name: before, schema: { type: integer } }
+        - { in: query, name: limit, schema: { type: integer, default: 20, maximum: 100 } }
+      responses: { "200": { content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Deployment" } } } } } }
+    post:
+      summary: |
+        Deploy the branch head, or roll back with `rollbackTo`. For Actions
+        projects, deploying means restarting with current runtime values.
+      requestBody: { content: { application/json: { schema: { type: object, properties: { rollbackTo: { type: integer } } } } } }
+      responses: { "201": { content: { application/json: { schema: { $ref: "#/components/schemas/Deployment" } } } } }
+  /deployments/{id}:
+    get: { responses: { "200": { content: { application/json: { schema: { $ref: "#/components/schemas/DeploymentDetail" } } } } } }
+  /deployments/{id}/cancel: { post: { responses: { "202": {}, "409": {} } } }
+  /deployments/{id}/log:
+    get:
+      summary: |
+        Server-sent events. `log` events carry `{ "offset": n, "text": "..." }`
+        (offset is the byte position after the text; resume with Last-Event-ID).
+        A `done` event carries the final Deployment and ends the stream.
+      responses: { "200": { content: { text/event-stream: {} } } }
+  /projects/{slug}/envs/{env}/services/{serviceId}/logs:
+    get:
+      summary: Server-sent events with live container output, starting with the last 200 lines.
+      responses: { "200": { content: { text/event-stream: {} } } }
+  /projects/{slug}/envs/{env}/services/{serviceId}/runs:
+    get: { responses: { "200": { content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/JobRun" } } } } } } }
+    post: { summary: Run a job now., responses: { "202": {} } }
+  /job-runs/{id}/log:
+    get: { summary: Plain text output of a job run., responses: { "200": { content: { text/plain: {} } } } }
+
+  # ------------------------------------------------------------ server
+  /server:
+    get: { responses: { "200": { content: { application/json: { schema: { $ref: "#/components/schemas/Server" } } } } } }
+  /server/cleanup: { post: { responses: { "202": {} } } }
+  /events:
+    get:
+      summary: |
+        Server-sent events. A `change` event (no data) means something in the
+        database changed: refetch what is on screen. At most one per second.
+      responses: { "200": { content: { text/event-stream: {} } } }
+
+components:
+  schemas:
+    EnvName: { type: string, enum: [prod, dev] }
+    BuildMode: { type: string, enum: [server, actions] }
+    ServiceType: { type: string, enum: [web, worker, job, data] }
+    Framework: { type: string, enum: [nextjs, react, flask, fastapi, fastify, node, python, dockerfile, image] }
+    DeployStatus: { type: string, enum: [queued, fetching, building, releasing, rolling_out, live, replaced, failed, superseded, canceled] }
+    State:
+      type: object
+      required: [phase, baseDomain, version]
+      properties:
+        phase:
+          type: string
+          enum: [locked, create_app, install_app, login, ready]
+          description: locked = setup code needed. ready = logged in.
+        baseDomain: { type: string }
+        version: { type: string }
+        installUrl: { type: string, description: only in phase install_app }
+        user: { type: object, properties: { login: { type: string }, avatarUrl: { type: string } } }
+    Repo:
+      type: object
+      required: [id, fullName, private, archived, defaultBranch, pushedAt, projects]
+      properties:
+        id: { type: integer }
+        fullName: { type: string }
+        private: { type: boolean }
+        archived: { type: boolean }
+        defaultBranch: { type: string }
+        pushedAt: { type: string, format: date-time }
+        projects: { type: array, items: { type: string }, description: Slugs already imported from this repo }
+    Scan:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [pending, done, failed] }
+        error: { type: string }
+        result: { $ref: "#/components/schemas/ScanResult" }
+    ScanResult:
+      type: object
+      required: [commitSha, services, composeFiles]
+      properties:
+        commitSha: { type: string }
+        services: { type: array, items: { $ref: "#/components/schemas/Proposal" } }
+        composeFiles:
+          type: array
+          items:
+            type: object
+            required: [path, services, problems]
+            properties:
+              path: { type: string }
+              services: { type: array, items: { $ref: "#/components/schemas/Proposal" } }
+              problems: { type: array, items: { type: string }, description: Blocked options, or why the file cannot be read }
+    Proposal:
+      type: object
+      required: [service, notes]
+      properties:
+        service: { $ref: "#/components/schemas/ServiceInput" }
+        notes: { type: array, items: { type: string } }
+    ServiceInput:
+      type: object
+      required: [name, type, framework]
+      properties: &service
+        name: { type: string }
+        type: { $ref: "#/components/schemas/ServiceType" }
+        framework: { $ref: "#/components/schemas/Framework" }
+        root: { type: string, default: "." }
+        context: { type: string, default: "." }
+        dockerfile: { type: string }
+        buildCommand: { type: string }
+        startCommand: { type: string }
+        releaseCommand: { type: string }
+        port: { type: integer }
+        healthPath: { type: string }
+        schedule: { type: string }
+        watchPaths: { type: array, items: { type: string } }
+        memoryMb: { type: integer }
+        cpus: { type: number }
+    Service:
+      type: object
+      required: [id, projectId, name, type, framework]
+      properties:
+        <<: *service
+        id: { type: integer }
+        projectId: { type: integer }
+    EnvVar:
+      type: object
+      required: [id, serviceId, key, buildTime, public, updatedAt]
+      properties:
+        id: { type: integer }
+        serviceId: { type: integer }
+        key: { type: string }
+        buildTime: { type: boolean }
+        public: { type: boolean, description: Ends up in the browser (NEXT_PUBLIC_, VITE_) }
+        updatedAt: { type: string, format: date-time }
+    EnvVarInput:
+      type: object
+      required: [key, value]
+      properties: { key: { type: string }, value: { type: string }, buildTime: { type: boolean, description: Defaults to true for public prefixes } }
+    Route:
+      type: object
+      required: [id, environmentId, serviceId, host, path, custom]
+      properties: { id: { type: integer }, environmentId: { type: integer }, serviceId: { type: integer }, host: { type: string }, path: { type: string }, custom: { type: boolean } }
+    RouteInput:
+      type: object
+      required: [serviceId, host]
+      properties: { serviceId: { type: integer }, host: { type: string }, path: { type: string } }
+    ProjectCreate:
+      type: object
+      required: [repoId, slug, buildMode, services]
+      properties:
+        repoId: { type: integer }
+        slug: { type: string }
+        branch: { type: string, description: Production branch. Defaults to the repo default }
+        buildMode: { $ref: "#/components/schemas/BuildMode" }
+        composeFile: { type: string }
+        services: { type: array, minItems: 1, items: { $ref: "#/components/schemas/ServiceInput" } }
+        mainService: { type: string, description: Web service that gets the bare project host. Defaults to a frontend (nextjs, react, or a name such as web), else the first web service }
+        vars:
+          type: array
+          description: Production values to set before the first deploy
+          items:
+            type: object
+            required: [key, value]
+            properties: { service: { type: string, description: Service name, or empty for shared }, key: { type: string }, value: { type: string }, buildTime: { type: boolean } }
+        deploy: { type: boolean, default: true }
+    Environment:
+      type: object
+      required: [id, name, branch, enabled, authUser, liveDeploymentId, routes, pendingChanges]
+      properties:
+        id: { type: integer }
+        name: { $ref: "#/components/schemas/EnvName" }
+        branch: { type: string }
+        enabled: { type: boolean }
+        authUser: { type: string }
+        liveDeploymentId: { type: integer }
+        live: { $ref: "#/components/schemas/Deployment" }
+        latest: { $ref: "#/components/schemas/Deployment" }
+        routes: { type: array, items: { $ref: "#/components/schemas/Route" } }
+        pendingChanges: { type: boolean, description: Values or settings changed since the live deployment }
+    ProjectSummary:
+      type: object
+      required: [slug, repoFullName, buildMode, createdAt, services, envs]
+      properties: &project
+        id: { type: integer }
+        slug: { type: string }
+        repoFullName: { type: string }
+        defaultBranch: { type: string }
+        buildMode: { $ref: "#/components/schemas/BuildMode" }
+        composeFile: { type: string }
+        createdAt: { type: string, format: date-time }
+        services: { type: array, items: { $ref: "#/components/schemas/Service" } }
+        envs: { type: array, items: { $ref: "#/components/schemas/Environment" } }
+    ProjectDetail: { type: object, properties: *project }
+    Deployment:
+      type: object
+      required: [id, environmentId, commitSha, commitMessage, commitAuthor, trigger, status, error, rollbackOf, createdAt, canRollback]
+      properties: &deployment
+        id: { type: integer }
+        environmentId: { type: integer }
+        commitSha: { type: string }
+        commitMessage: { type: string }
+        commitAuthor: { type: string }
+        trigger: { type: string, enum: [push, manual, config, rollback, actions] }
+        status: { $ref: "#/components/schemas/DeployStatus" }
+        error: { type: string }
+        rollbackOf: { type: integer }
+        createdAt: { type: string, format: date-time }
+        startedAt: { type: [string, "null"], format: date-time }
+        finishedAt: { type: [string, "null"], format: date-time }
+        canRollback: { type: boolean, description: Its images are still on the server }
+    DeploymentDetail:
+      type: object
+      properties:
+        <<: *deployment
+        projectSlug: { type: string }
+        env: { $ref: "#/components/schemas/EnvName" }
+        images: { type: array, items: { type: object, properties: { service: { type: string }, image: { type: string }, reused: { type: boolean } } } }
+        compose: { type: string, description: Final Compose file with values hidden. Empty until rendered }
+    JobRun:
+      type: object
+      required: [id, trigger, startedAt]
+      properties: { id: { type: integer }, trigger: { type: string, enum: [manual, schedule] }, exitCode: { type: [integer, "null"] }, startedAt: { type: string, format: date-time }, finishedAt: { type: [string, "null"], format: date-time } }
+    Server:
+      type: object
+      required: [workerOnline, caddyRunning, memoryTotal, memoryUsed, diskTotal, diskUsed, imagesBytes, buildCacheBytes, services]
+      properties:
+        workerOnline: { type: boolean }
+        caddyRunning: { type: boolean }
+        memoryTotal: { type: integer }
+        memoryUsed: { type: integer }
+        diskTotal: { type: integer }
+        diskUsed: { type: integer }
+        imagesBytes: { type: integer }
+        buildCacheBytes: { type: integer }
+        lastCleanup: { type: [string, "null"], format: date-time }
+        services:
+          type: array
+          items: { type: object, properties: { project: { type: string }, env: { $ref: "#/components/schemas/EnvName" }, service: { type: string }, state: { type: string, enum: [running, restarting, exited] }, memory: { type: integer }, cpuPercent: { type: number } } }

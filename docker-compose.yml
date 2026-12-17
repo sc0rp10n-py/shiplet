@@ -1,0 +1,86 @@
+name: shiplet
+
+x-common: &common
+  image: shiplet:local
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  # Creates folders and keys, then exits. Run by `make up`.
+  init:
+    <<: *common
+    command: ["init"]
+    profiles: ["init"]
+    restart: "no"
+    network_mode: none
+    environment: &env
+      BASE_DOMAIN: ${BASE_DOMAIN:?set it in .env}
+      DASHBOARD_HOST: ${DASHBOARD_HOST:-}
+      DATA_DIR: ${DATA_DIR:-/var/lib/shiplet}
+      CONFIG_DIR: ${CONFIG_DIR:-/etc/shiplet}
+      SCHEME: ${SCHEME:-https}
+      SERVER_IPS: ${SERVER_IPS:-}
+    volumes:
+      - ${DATA_DIR:-/var/lib/shiplet}:${DATA_DIR:-/var/lib/shiplet}
+      - ${CONFIG_DIR:-/etc/shiplet}:${CONFIG_DIR:-/etc/shiplet}
+
+  # Public side. No Docker socket, no private key, not root.
+  web:
+    <<: *common
+    build:
+      context: .
+      args:
+        VERSION: ${VERSION:-dev}
+    command: ["web"]
+    user: "7474:7474"
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: ["ALL"]
+    mem_limit: 256m
+    pids_limit: 200
+    ports:
+      - "127.0.0.1:${WEB_PORT:-7474}:7474"
+    environment: *env
+    volumes:
+      - ${DATA_DIR:-/var/lib/shiplet}/shared:${DATA_DIR:-/var/lib/shiplet}/shared
+      - ${CONFIG_DIR:-/etc/shiplet}/public.key:${CONFIG_DIR:-/etc/shiplet}/public.key:ro
+
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:7474/healthz"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      start_interval: 1s
+
+  # Runs Docker. Access to the socket is the same as root on this server, so it
+  # listens on nothing but a unix socket shared with web.
+  worker:
+    <<: *common
+    command: ["worker"]
+    depends_on: [web]
+    network_mode: host # reaches apps on 127.0.0.1
+    stop_grace_period: 1m
+    healthcheck:
+      test: ["CMD", "test", "-S", "${DATA_DIR:-/var/lib/shiplet}/shared/run/worker.sock"]
+      interval: 30s
+      start_period: 2m
+      start_interval: 1s
+    environment:
+      <<: *env
+      CADDY_DIR: ${CADDY_DIR:-/opt/caddy}
+      WEB_PORT: ${WEB_PORT:-7474}
+      BUILD_MEMORY_MB: ${BUILD_MEMORY_MB:-2048}
+      BUILD_CPUS: ${BUILD_CPUS:-2}
+      APP_MEMORY_MB: ${APP_MEMORY_MB:-512}
+      APP_CPUS: ${APP_CPUS:-1}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Same paths inside and outside: Docker resolves mounts on the host.
+      - ${DATA_DIR:-/var/lib/shiplet}:${DATA_DIR:-/var/lib/shiplet}
+      - ${CADDY_DIR:-/opt/caddy}:${CADDY_DIR:-/opt/caddy}
+      - ${CONFIG_DIR:-/etc/shiplet}:${CONFIG_DIR:-/etc/shiplet}:ro
+      # buildx keeps its builder list here.
+      - ${DATA_DIR:-/var/lib/shiplet}/worker/buildx:/root/.docker/buildx

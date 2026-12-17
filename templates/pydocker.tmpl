@@ -1,0 +1,40 @@
+{{- define "pyDocker" -}}
+FROM python:{{.TC.PythonVersion}}-slim AS build
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=never \
+    UV_PROJECT_ENVIRONMENT=/venv \
+    VIRTUAL_ENV=/venv \
+    PATH=/venv/bin:/opt/tools/bin:$PATH
+RUN python -m venv /venv
+{{if .Tools -}}
+# Build tools live in their own environment and stay out of the final image.
+RUN python -m venv /opt/tools && /opt/tools/bin/pip install --no-cache-dir {{.Tools}}
+{{end -}}
+WORKDIR /app
+{{if .Manifests -}}
+COPY {{.Manifests}} ./
+{{runEnv .TC.InstallCommand "--mount=type=cache,target=/root/.cache/pip" "--mount=type=cache,target=/root/.cache/uv" "--mount=type=cache,target=/root/.cache/pypoetry"}}
+{{end -}}
+{{if .NeedsPkg -}}
+{{run (printf "python -c 'import %s' 2>/dev/null || pip install --no-cache-dir %s" .NeedsPkg .PkgName)}}
+{{end -}}
+COPY {{if eq .TC.Root "."}}.{{else}}{{.TC.Root}}/{{end}} /app/
+{{if .TC.BuildCommand}}{{runBld .TC.BuildCommand}}
+{{end}}
+FROM python:{{.TC.PythonVersion}}-slim AS runtime
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PORT={{.TC.Port}} \
+    VIRTUAL_ENV=/venv \
+    PATH=/venv/bin:$PATH
+RUN groupadd --system --gid 10001 app \
+ && useradd --system --uid 10001 --gid app --home-dir /app --shell /usr/sbin/nologin app
+COPY --from=build /venv /venv
+COPY --from=build --chown=app:app /app/ /app/
+WORKDIR /app
+USER app
+EXPOSE {{.TC.Port}}
+CMD {{execCmd "sh" "-c" .Start}}
+{{- end -}}
