@@ -8,11 +8,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/sc0rp10n-py/shiplet/internal/config"
 	"github.com/sc0rp10n-py/shiplet/internal/core"
+	"github.com/sc0rp10n-py/shiplet/internal/queue"
 	"github.com/sc0rp10n-py/shiplet/internal/rollout"
 	"github.com/sc0rp10n-py/shiplet/internal/source"
 	"github.com/sc0rp10n-py/shiplet/internal/store"
@@ -251,4 +253,59 @@ func follow(path string, w io.Writer, stop <-chan struct{}) {
 		case <-time.After(200 * time.Millisecond):
 		}
 	}
+}
+
+// adminDelete removes a project like the dashboard does: it queues the
+// teardown of each environment for the worker, then deletes the rows. Volumes
+// are kept unless -data is given.
+func adminDelete(ctx context.Context, cfg config.Config, args []string) error {
+	fl := flag.NewFlagSet("admin delete", flag.ContinueOnError)
+	data := fl.Bool("data", false, "also delete the project's volumes")
+	if err := fl.Parse(args); err != nil {
+		return err
+	}
+	if fl.NArg() != 1 {
+		return errors.New("usage: shiplet admin delete [-data] <project>")
+	}
+	st, err := store.Open(ctx, cfg.Database())
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	p, err := st.GetProjectBySlug(ctx, fl.Arg(0))
+	if errors.Is(err, store.ErrNotFound) {
+		return fmt.Errorf("no project named %q", fl.Arg(0))
+	}
+	if err != nil {
+		return err
+	}
+	envs, err := st.ListEnvironments(ctx, p.ID)
+	if err != nil {
+		return err
+	}
+	unfinished, err := st.ListUnfinishedDeployments(ctx)
+	if err != nil {
+		return err
+	}
+	for _, d := range unfinished {
+		for _, e := range envs {
+			if d.EnvironmentID == e.ID {
+				return fmt.Errorf("%s is deploying, wait for it to finish, then try again", e.Name)
+			}
+		}
+	}
+	q := queue.New(st.DB())
+	// Queue the teardown first: the rows hold the only copy of what to remove.
+	for _, e := range envs {
+		payload := core.TaskRemoveEnvPayload{ProjectSlug: p.Slug, Env: e.Name, DeleteData: *data}
+		if _, err := q.Enqueue(ctx, core.TaskRemoveEnv, "env:"+strconv.FormatInt(e.ID, 10), payload); err != nil {
+			return err
+		}
+	}
+	if err := st.DeleteProject(ctx, p.ID); err != nil {
+		return err
+	}
+	worker.NewClient(worker.SocketPath(cfg.Shared())).Wake(ctx)
+	fmt.Printf("Deleted %s. The worker removes its containers and addresses now.\n", p.Slug)
+	return nil
 }

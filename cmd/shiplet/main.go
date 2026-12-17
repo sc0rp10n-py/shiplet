@@ -35,6 +35,7 @@ const usage = `usage: shiplet <command>
   backup       write the database and keys to stdout
   restore      replace them with a backup from stdin
   admin deploy deploy a local git repo without GitHub, for testing
+  admin delete delete a project, like the dashboard does
   version
 `
 
@@ -82,6 +83,9 @@ func run(ctx context.Context, args []string) error {
 	case "admin":
 		if len(args) > 1 && args[1] == "deploy" {
 			return adminDeploy(ctx, cfg, args[2:])
+		}
+		if len(args) > 1 && args[1] == "delete" {
+			return adminDelete(ctx, cfg, args[2:])
 		}
 	}
 	fmt.Print(usage)
