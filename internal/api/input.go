@@ -10,11 +10,12 @@ import (
 	"unicode/utf8"
 
 	"github.com/sc0rp10n-py/shiplet/internal/core"
+	"github.com/sc0rp10n-py/shiplet/internal/dotenv"
 )
 
 const (
 	maxBody       = 1 << 20
-	maxValueBytes = 64 << 10
+	maxValueBytes = dotenv.MaxValueBytes
 	maxVarsPerReq = 500
 	maxServices   = 30
 )

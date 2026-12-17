@@ -155,7 +155,7 @@ func importLocal(ctx context.Context, cfg config.Config, st *store.Store, e *rol
 	if err := e.Git.Checkout(ctx, remote, c.SHA, dir); err != nil {
 		return core.Project{}, err
 	}
-	report, err := worker.ScanDir(ctx, dir, c.SHA)
+	report, err := worker.ScanDir(ctx, dir, c.SHA, nil)
 	if err != nil {
 		return core.Project{}, err
 	}

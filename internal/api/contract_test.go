@@ -255,7 +255,10 @@ func TestResponsesMatchContract(t *testing.T) {
 	})
 	e.worker.status = worker.Status{CaddyRunning: true, Services: []worker.ServiceStatus{{Project: "demo", Env: "prod", Service: "web", State: "running"}}}
 	e.seedRepo(1, "acme/app")
-	e.store.SetScan(bg(), 1, "main", "done", &core.ScanReport{CommitSHA: "abc", Services: []core.Proposal{{Service: core.Service{Name: "web", Type: core.ServiceWeb, Framework: core.FrameworkNext, Port: 3000}}}}, "")
+	e.store.SetScan(bg(), 1, "main", "done", &core.ScanReport{CommitSHA: "abc", Services: []core.Proposal{{Service: core.Service{Name: "web", Type: core.ServiceWeb, Framework: core.FrameworkNext, Port: 3000}}}, EnvFiles: []core.EnvFile{
+		{Path: ".env", Dir: ".", Name: ".env", Kind: core.EnvFileProd, Vars: []core.EnvFileVar{{Key: "A", Sealed: "c2VhbGVk"}}},
+		{Path: "apps/web/.env.example", Dir: "apps/web", Name: ".env.example", Kind: core.EnvFileExample, Vars: []core.EnvFileVar{{Key: "B"}}, Problems: []string{"line 2: expected KEY=value"}},
+	}}, "")
 
 	var (
 		proj             projectView

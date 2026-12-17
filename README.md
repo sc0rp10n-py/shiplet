@@ -65,7 +65,7 @@ owner. Nobody else can log in with GitHub; add other people under **People**.
    | Job | Scheduled scripts | The next run uses the new version |
    | Data | Databases from your Compose file | Left alone unless its config changes |
 
-3. Paste your `.env` for production, and for dev if you use it.
+3. Pick the `.env` files Shiplet found in the repo, or paste your own, for production and for dev.
 4. Deploy.
 
 Your app must listen on `0.0.0.0` and on the port in `$PORT`. The templates
@@ -126,6 +126,24 @@ registry.
 **Values.** They are encrypted and never shown again. Turn on "available at
 build" for those the build needs. Anything named `NEXT_PUBLIC_` or `VITE_` ends
 up in the browser, so never put a secret there.
+
+**Env files.** When you import, Shiplet lists the `.env` files committed to the
+repo, in the root and in each service folder. A file in a service folder is
+set for that service only, and a root file for every service. The name picks the
+environment, and you can change it per file:
+
+| File | Goes to |
+|---|---|
+| `.env`, `.env.local`, `.env.production`, `.env.prod` | Production |
+| `.env.development`, `.env.dev` | Dev |
+| `.env.test`, `.env.example` | Skipped, unless you pick an environment |
+
+Add `.local` to any of them (`.env.production.local`) and it still counts.
+Within a folder, files load in the order `.env`, `.env.local`, `.env.<mode>`,
+`.env.<mode>.local`, and a later file replaces an earlier one. Shiplet has no
+test environment, so `.env.test` is skipped by default. Example files hold
+names only, so their values come in empty. The values are encrypted while the
+repo is scanned, so they are never stored or shown in clear.
 
 **Migrations.** Set a release command, for example `alembic upgrade head`. It
 runs once per deploy, before the new version gets traffic. A rollback does not
