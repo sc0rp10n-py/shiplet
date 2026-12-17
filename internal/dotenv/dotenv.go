@@ -1,4 +1,5 @@
-package api
+// Package dotenv reads .env text.
+package dotenv
 
 import (
 	"strings"
@@ -6,22 +7,27 @@ import (
 	"github.com/sc0rp10n-py/shiplet/internal/core"
 )
 
-type dotenvPair struct{ Key, Value string }
+// MaxValueBytes is the largest value Shiplet keeps.
+const MaxValueBytes = 64 << 10
 
-type dotenvError struct {
+// Pair is one KEY=value line.
+type Pair struct{ Key, Value string }
+
+// Error is a line that could not be read.
+type Error struct {
 	Line int
 	Msg  string // never contains any part of the input
 }
 
-// parseDotenv reads .env text: comments, an optional "export " prefix,
+// Parse reads .env text: comments, an optional "export " prefix,
 // single and double quotes (escapes only in double quotes), multi-line quoted
 // values, CRLF, "=" inside values, and "#" comments after whitespace in
 // unquoted values. A key that appears twice keeps its last value. Errors name
 // the line and never repeat what was written there.
-func parseDotenv(src string) ([]dotenvPair, []dotenvError) {
+func Parse(src string) ([]Pair, []Error) {
 	src = strings.TrimPrefix(src, "\xef\xbb\xbf")
-	var pairs []dotenvPair
-	var errs []dotenvError
+	var pairs []Pair
+	var errs []Error
 	index := map[string]int{}
 	n := len(src)
 	line := 1
@@ -36,7 +42,7 @@ func parseDotenv(src string) ([]dotenvPair, []dotenvError) {
 		raw := strings.TrimSuffix(src[i:eol], "\r")
 		next := min(eol+1, n)
 		fail := func(msg string) {
-			errs = append(errs, dotenvError{Line: line, Msg: msg})
+			errs = append(errs, Error{Line: line, Msg: msg})
 		}
 		advance := func(to int) {
 			line += strings.Count(src[i:to], "\n")
@@ -76,7 +82,7 @@ func parseDotenv(src string) ([]dotenvPair, []dotenvError) {
 		switch {
 		case core.ValidEnvKey(key) != nil:
 			fail("invalid variable name")
-		case len(value) > maxValueBytes:
+		case len(value) > MaxValueBytes:
 			fail("value is larger than 64 KB")
 		case strings.ContainsRune(value, 0):
 			fail("value contains a NUL byte")
@@ -85,7 +91,7 @@ func parseDotenv(src string) ([]dotenvPair, []dotenvError) {
 				pairs[at].Value = value
 			} else {
 				index[key] = len(pairs)
-				pairs = append(pairs, dotenvPair{key, value})
+				pairs = append(pairs, Pair{key, value})
 			}
 		}
 		advance(next)

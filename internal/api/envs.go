@@ -11,6 +11,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/sc0rp10n-py/shiplet/internal/core"
+	"github.com/sc0rp10n-py/shiplet/internal/dotenv"
 	"github.com/sc0rp10n-py/shiplet/internal/store"
 )
 
@@ -272,7 +273,7 @@ func (a *API) putVars(w http.ResponseWriter, r *http.Request) {
 		}
 		merged[v.Key] = v
 	}
-	pairs, perrs := parseDotenv(in.Dotenv)
+	pairs, perrs := dotenv.Parse(in.Dotenv)
 	for _, e := range perrs {
 		errs.add("dotenv", "line %d: %s", e.Line, e.Msg)
 	}
