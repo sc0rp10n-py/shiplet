@@ -74,21 +74,8 @@ func readConfig(fsys fs.FS) (*config, error) {
 	if c.Compose == "" && len(c.Services) == 0 {
 		return nil, fmt.Errorf(`%s: add "services" or "compose"`, core.ConfigFileName)
 	}
-	return &c, nil
-}
-
-// applyConfig puts the config's services in place of the detected ones. A
-// config service that points at a folder Shiplet recognized starts from that
-// detection, so it only has to say what differs.
-func applyConfig(c *config, detected []core.Proposal) ([]core.Proposal, error) {
-	out := make([]core.Proposal, 0, len(c.Services))
 	seen := map[string]bool{}
 	for i, cs := range c.Services {
-		root := cs.Root
-		if root == "" {
-			root = "."
-		}
-		root = path.Clean(root)
 		where := fmt.Sprintf("%s: services[%d]", core.ConfigFileName, i)
 		if cs.Name == "" {
 			return nil, fmt.Errorf("%s: name is missing", where)
@@ -100,7 +87,22 @@ func applyConfig(c *config, detected []core.Proposal) ([]core.Proposal, error) {
 			return nil, fmt.Errorf("%s: name %q is used twice", where, cs.Name)
 		}
 		seen[cs.Name] = true
+	}
+	return &c, nil
+}
 
+// applyConfig puts the config's services in place of the detected ones. A
+// config service that points at a folder Shiplet recognized starts from that
+// detection, so it only has to say what differs.
+func applyConfig(c *config, detected []core.Proposal) ([]core.Proposal, error) {
+	out := make([]core.Proposal, 0, len(c.Services))
+	for i, cs := range c.Services {
+		root := cs.Root
+		if root == "" {
+			root = "."
+		}
+		root = path.Clean(root)
+		where := fmt.Sprintf("%s: services[%d]", core.ConfigFileName, i)
 		base := core.Service{Type: core.ServiceWeb, Root: root, Context: root}
 		var notes []string
 		found := false
@@ -176,4 +178,58 @@ func overlay(base core.Service, cs configService) (core.Service, error) {
 		s.CPUs = cs.CPUs
 	}
 	return s, nil
+}
+
+// Synced is the result of applying shiplet.json to a project's services.
+type Synced struct {
+	// Found is false when the repo has no shiplet.json.
+	Found bool
+	// Services are the project's services with the file's settings applied,
+	// in the order given. Nothing is listed here when the file picks a
+	// Compose file.
+	Services []core.Service
+	// Notes say what was left alone and why.
+	Notes []string
+}
+
+// Sync applies the settings in a repo's shiplet.json to services that already
+// exist. It is gentler than the import: only fields the file sets change, a
+// service's type is never changed, and services the project does not have are
+// reported, not created or removed. Callers must check the result with
+// core.CheckService.
+func Sync(fsys fs.FS, existing []core.Service) (Synced, error) {
+	c, err := readConfig(fsys)
+	if err != nil || c == nil {
+		return Synced{}, err
+	}
+	out := Synced{Found: true, Services: slices.Clone(existing)}
+	if c.Compose != "" {
+		out.Notes = append(out.Notes, core.ConfigFileName+" picks a Compose file, so there are no service settings to apply.")
+		return out, nil
+	}
+	listed := map[string]bool{}
+	for _, cs := range c.Services {
+		listed[cs.Name] = true
+		i := slices.IndexFunc(existing, func(s core.Service) bool { return s.Name == cs.Name })
+		if i < 0 {
+			out.Notes = append(out.Notes, fmt.Sprintf("%s lists %q, which this project does not have. Add it in the dashboard.", core.ConfigFileName, cs.Name))
+			continue
+		}
+		old := existing[i]
+		if cs.Type != "" && configTypes[cs.Type] != old.Type {
+			out.Notes = append(out.Notes, fmt.Sprintf("%s: the type of %q stays %s. It is set when the service is created.", core.ConfigFileName, cs.Name, old.Type))
+			cs.Type = ""
+		}
+		s, err := overlay(old, cs)
+		if err != nil {
+			return Synced{}, fmt.Errorf("%s: %q: %w", core.ConfigFileName, cs.Name, err)
+		}
+		out.Services[i] = s
+	}
+	for _, s := range existing {
+		if !listed[s.Name] {
+			out.Notes = append(out.Notes, fmt.Sprintf("%q is not in %s and keeps its dashboard settings.", s.Name, core.ConfigFileName))
+		}
+	}
+	return out, nil
 }

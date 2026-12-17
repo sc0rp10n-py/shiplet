@@ -40,6 +40,10 @@ func (e *Engine) PlanBuilds(ctx context.Context, p core.Project, env core.Enviro
 	if _, err := r.checkOut(ctx, sha, fmt.Sprintf("plan-%d", time.Now().UnixNano())); err != nil {
 		return nil, err
 	}
+	// Same settings as the deploy will use, but nothing is saved from here.
+	if err := r.applyConfig(ctx, false); err != nil {
+		return nil, err
+	}
 	draft, err := r.draft(ctx)
 	if err != nil {
 		return nil, err

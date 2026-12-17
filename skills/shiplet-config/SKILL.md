@@ -10,8 +10,14 @@ Shiplet dashboard, Shiplet reads it and fills in the services, ports and
 commands from it instead of guessing. The person can still change anything on
 the import page before deploying.
 
-It is read at import time (and on every rescan of the import page). It does not
-change a project that is already imported; those are edited in the dashboard.
+It is read at import. After that, every production deploy from the repo (a push,
+Deploy in the dashboard, GitHub Actions) applies the settings it lists to the
+services with the same name, so changing a port or command in the file and
+pushing is enough. Only the fields the file sets change, and they win over the
+dashboard. The file never adds or removes a service, or changes its type: for a
+project that is already imported, add or remove services in the dashboard. A
+mistake in the file fails the deploy with a message and the old version keeps
+running.
 
 ## Steps
 

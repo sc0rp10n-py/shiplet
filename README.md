@@ -87,8 +87,17 @@ page.
 ```
 
 Use either `services` or `compose` (`{ "compose": "compose.prod.yaml" }`), not
-both. Mistakes such as an unknown field make the scan fail with a message
-instead of being ignored. Values and secrets never go in this file. To have
+both. Mistakes such as an unknown field make the scan (or the deploy) fail with
+a message instead of being ignored.
+
+After import the file keeps working. Every production deploy that starts from
+the repo (a push, **Deploy** in the dashboard, GitHub Actions) applies the
+settings it lists to the services of the same name, so a push can change a port
+or a command. Only the fields the file sets are changed, and they win over the
+dashboard until you remove them from the file. It never adds or removes a
+service, or changes its type; it tells you in the deploy log when the file and
+the project differ. Rollbacks, the redeploy after you change a setting in the
+dashboard, and dev deploys leave the settings alone. Values and secrets never go in this file. To have
 your coding agent write it for you, install the skill:
 
 ```bash

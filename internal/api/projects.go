@@ -161,7 +161,7 @@ func (a *API) createProject(w http.ResponseWriter, r *http.Request) {
 		errs.add("buildMode", "use server or actions")
 	}
 	if in.ComposeFile != "" {
-		if err := validRepoPath(in.ComposeFile); err != nil {
+		if err := core.ValidRepoPath(in.ComposeFile); err != nil {
 			errs.add("composeFile", "%s", err)
 		}
 	}
