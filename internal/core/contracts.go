@@ -36,6 +36,36 @@ type ScanReport struct {
 	Services     []Proposal    `json:"services"`
 	ComposeFiles []ComposeScan `json:"composeFiles"`
 	Config       *ConfigInfo   `json:"config,omitempty"`
+	// EnvFiles are the .env files committed to the repo, with their values
+	// sealed. Empty when the scan could not seal.
+	EnvFiles []EnvFile `json:"envFiles,omitempty"`
+}
+
+// Kinds of .env file, by the environment its name stands for.
+const (
+	EnvFileProd    = "prod"    // .env, .env.local, .env.production, .env.prod
+	EnvFileDev     = "dev"     // .env.development, .env.dev
+	EnvFileTest    = "test"    // .env.test: Shiplet has no test environment
+	EnvFileExample = "example" // .env.example and friends: keys only
+)
+
+// EnvFile is one .env file found in the repo.
+type EnvFile struct {
+	Path string       `json:"path"` // repo-relative
+	Dir  string       `json:"dir"`  // folder of the file, "." for the repo root
+	Name string       `json:"name"` // file name
+	Kind string       `json:"kind"` // one of the EnvFile constants
+	Vars []EnvFileVar `json:"vars"`
+	// Problems are lines that could not be read. They never hold a value.
+	Problems []string `json:"problems,omitempty"`
+}
+
+// EnvFileVar is one key of a .env file. Sealed is the base64 of the value
+// encrypted for this server, so the value is never stored or shown in clear.
+// It is empty for example files, whose values are placeholders.
+type EnvFileVar struct {
+	Key    string `json:"key"`
+	Sealed string `json:"sealed,omitempty"`
 }
 
 // ComposeScan is one Compose file of the repo.

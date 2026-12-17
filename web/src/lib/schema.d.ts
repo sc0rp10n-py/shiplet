@@ -633,7 +633,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Admin only. Repositories the app can read, newest push first. */
+        /** Repositories the app can read, newest push first. Project names are listed only for projects the caller may see. */
         get: {
             parameters: {
                 query?: never;
@@ -675,7 +675,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Admin only. */
+        /** Ask for a new sync of the repositories. */
         post: {
             parameters: {
                 query?: never;
@@ -706,7 +706,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Admin only. */
+        /** The result of the scan. */
         get: {
             parameters: {
                 query?: {
@@ -729,7 +729,7 @@ export interface paths {
             };
         };
         put?: never;
-        /** Admin only. Start a scan. Poll with GET. */
+        /** Start a scan. Poll with GET. */
         post: {
             parameters: {
                 query?: never;
@@ -787,7 +787,7 @@ export interface paths {
             };
         };
         put?: never;
-        /** Admin only. Import a repo. Deploys prod unless `deploy` is false or the project builds with Actions. */
+        /** Import a repo. A developer limited to some projects is assigned the new one. Deploys prod unless `deploy` is false or the project builds with Actions. */
         post: {
             parameters: {
                 query?: never;
@@ -1789,6 +1789,8 @@ export interface components {
         ScanResult: {
             commitSha: string;
             services: components["schemas"]["Proposal"][];
+            /** @description The .env files committed to the repo, shallow folders first and in load order inside a folder, so applying them in order lets later files win. */
+            envFiles: components["schemas"]["EnvFile"][];
             composeFiles: {
                 path: string;
                 services: components["schemas"]["Proposal"][];
@@ -1801,6 +1803,27 @@ export interface components {
                 /** @description The Compose file the config picks */
                 compose: string;
             };
+        };
+        EnvFile: {
+            /** @description Repo-relative path */
+            path: string;
+            /** @description Folder of the file, "." for the repo root */
+            dir: string;
+            name: string;
+            /**
+             * @description The environment the file name stands for. `.env`, `.env.local`, `.env.production` and `.env.prod` are prod.
+             *     `.env.development` and `.env.dev` are dev. `.env.test` is test, and Shiplet has no test environment.
+             *     `.env.example` and friends are example files, which have keys only.
+             * @enum {string}
+             */
+            kind: "prod" | "dev" | "test" | "example";
+            vars: {
+                key: string;
+                /** @description The value encrypted for this server, base64. Send it back as `sealed` in `vars` of POST /projects. Absent for example files */
+                sealed?: string;
+            }[];
+            /** @description Lines that could not be read. Never holds a value */
+            problems: string[];
         };
         Proposal: {
             service: components["schemas"]["ServiceInput"];
@@ -1885,12 +1908,19 @@ export interface components {
             services: components["schemas"]["ServiceInput"][];
             /** @description Web service that gets the bare project host. Defaults to a frontend (nextjs */
             mainService?: string;
-            /** @description Production values to set before the first deploy */
+            /** @description Values to set before the first deploy, for prod unless `env` says dev */
             vars?: {
                 /** @description Service name */
                 service?: string;
                 key: string;
-                value: string;
+                value?: string;
+                /** @description A value sealed by a scan of a .env file, instead of `value` */
+                sealed?: string;
+                /**
+                 * @default prod
+                 * @enum {string}
+                 */
+                env?: "prod" | "dev";
                 buildTime?: boolean;
             }[];
             /** @default true */

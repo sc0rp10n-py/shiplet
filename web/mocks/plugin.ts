@@ -360,11 +360,13 @@ export function mockApi(): Plugin {
     p.services = b.services.map((s) => ({ root: ".", context: ".", ...s, id: st.nextId.svc++, projectId: id }));
     st.projects.push(p);
     repo.projects.push(p.slug);
-    const prodVars: EnvVar[] = (b.vars ?? []).map((v) => ({
-      id: st.nextId.var++, serviceId: p.services.find((s) => s.name === v.service)?.id ?? 0, key: v.key,
-      buildTime: v.buildTime ?? /^(NEXT_PUBLIC_|VITE_)/.test(v.key), public: /^(NEXT_PUBLIC_|VITE_)/.test(v.key), updatedAt: new Date().toISOString(),
-    }));
-    st.vars.set(`${p.slug}/prod`, prodVars);
+    for (const env of ["prod", "dev"] as const) {
+      const vars: EnvVar[] = (b.vars ?? []).filter((v) => (v.env ?? "prod") === env).map((v) => ({
+        id: st.nextId.var++, serviceId: p.services.find((s) => s.name === v.service)?.id ?? 0, key: v.key,
+        buildTime: v.buildTime ?? /^(NEXT_PUBLIC_|VITE_)/.test(v.key), public: /^(NEXT_PUBLIC_|VITE_)/.test(v.key), updatedAt: new Date().toISOString(),
+      }));
+      st.vars.set(`${p.slug}/${env}`, vars);
+    }
     if (b.deploy !== false && b.buildMode === "server") newDeployment(p.slug, "prod");
     // Contract: mainService is always sent. The mock checks that it names a web service.
     void (b.mainService ?? defaultMainService(p.services));

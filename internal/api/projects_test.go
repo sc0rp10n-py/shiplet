@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -392,4 +393,84 @@ func TestWorkflow(t *testing.T) {
 	none := newEnv(t)
 	none.project("wf", false, webSvc("web"))
 	none.fail(404, "GET", "/api/projects/wf/workflow", nil)
+}
+
+// Values can be given for dev as well as prod, and a value sealed by a scan
+// is stored as it is, without ever being in clear here.
+func TestCreateProjectEnvAndSealedVars(t *testing.T) {
+	e := newEnv(t)
+	e.seedRepo(1, "acme/app")
+	sealedSecret, err := e.opener.Seal([]byte("from-the-file"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed := base64.StdEncoding.EncodeToString(sealedSecret)
+	var v projectView
+	e.ok(http.StatusCreated, "POST", "/api/projects", map[string]any{
+		"repoId": 1, "slug": "app", "buildMode": "server", "deploy": false,
+		"services": []map[string]any{webSvc("web"), apiSvc("api")},
+		"vars": []map[string]any{
+			{"key": "MODE", "value": "prod-mode"},
+			{"key": "MODE", "env": "dev", "value": "dev-mode"},
+			{"service": "api", "env": "dev", "key": "TOKEN", "sealed": sealed},
+			{"service": "api", "env": "prod", "key": "TOKEN", "sealed": sealed},
+			{"key": "NEXT_PUBLIC_URL", "env": "dev", "value": "https://dev"},
+		},
+	}, &v)
+
+	open := func(env core.EnvName) map[string]string {
+		vars, err := e.store.ListEnvVars(context.Background(), v.ID, env)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]string{}
+		for _, ev := range vars {
+			plain, err := e.opener.Open(ev.Ciphertext)
+			if err != nil {
+				t.Fatal(err)
+			}
+			k := ev.Key
+			if ev.ServiceID != 0 {
+				k = "api." + k
+			}
+			out[k] = string(plain)
+			if ev.Key == "NEXT_PUBLIC_URL" && !ev.BuildTime {
+				t.Errorf("public key is not a build value in %s", env)
+			}
+		}
+		return out
+	}
+	prod, dev := open(core.EnvProd), open(core.EnvDev)
+	if len(prod) != 2 || prod["MODE"] != "prod-mode" || prod["api.TOKEN"] != "from-the-file" {
+		t.Errorf("prod: %v", prod)
+	}
+	if len(dev) != 3 || dev["MODE"] != "dev-mode" || dev["api.TOKEN"] != "from-the-file" || dev["NEXT_PUBLIC_URL"] != "https://dev" {
+		t.Errorf("dev: %v", dev)
+	}
+}
+
+func TestCreateProjectRejectsBadVars(t *testing.T) {
+	e := newEnv(t)
+	e.seedRepo(1, "acme/app")
+	sealedSecret, _ := e.opener.Seal([]byte("x"))
+	sealed := base64.StdEncoding.EncodeToString(sealedSecret)
+	for name, c := range map[string]struct {
+		v     map[string]any
+		field string
+	}{
+		"test environment": {map[string]any{"key": "A", "value": "1", "env": "test"}, "vars[0].env"},
+		"unknown":          {map[string]any{"key": "A", "value": "1", "env": "staging"}, "vars[0].env"},
+		"not base64":       {map[string]any{"key": "A", "sealed": "%%%"}, "vars[0].sealed"},
+		"not sealed":       {map[string]any{"key": "A", "sealed": base64.StdEncoding.EncodeToString([]byte("plain"))}, "vars[0].sealed"},
+		"value and sealed": {map[string]any{"key": "A", "value": "1", "sealed": sealed}, "vars[0].sealed"},
+		"too large":        {map[string]any{"key": "A", "sealed": base64.StdEncoding.EncodeToString([]byte(ageHeader + strings.Repeat("x", maxValueBytes+2048)))}, "vars[0].sealed"},
+	} {
+		eb := e.fail(http.StatusUnprocessableEntity, "POST", "/api/projects", map[string]any{
+			"repoId": 1, "slug": "app", "buildMode": "server",
+			"services": []map[string]any{webSvc("web")}, "vars": []map[string]any{c.v},
+		})
+		if eb.Fields[c.field] == "" {
+			t.Errorf("%s: fields %v", name, eb.Fields)
+		}
+	}
 }

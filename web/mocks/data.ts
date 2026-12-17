@@ -342,8 +342,14 @@ export function serverInfo(st: Store): ServerInfo {
   };
 }
 
+type EnvFileKind = "prod" | "dev" | "test" | "example";
+
 export function scanFor(repoId: number): ScanResult | { error: string } {
   const svc = (name: string, type: Service["type"], framework: Service["framework"], extra: Partial<Service> = {}) => ({ name, type, framework, root: ".", context: ".", ...extra });
+  const envFile = (path: string, kind: EnvFileKind, keys: string[], sealed = true) => {
+    const i = path.lastIndexOf("/");
+    return { path, dir: i < 0 ? "." : path.slice(0, i), name: path.slice(i + 1), kind, problems: [] as string[], vars: keys.map((key) => (sealed ? { key, sealed: "YWdlLWVuY3J5cHRpb24ub3JnL3YxCm1vY2s=" } : { key })) };
+  };
   switch (repoId) {
     case 7:
       return { error: "Could not read the repository: the branch master has no commits." };
@@ -355,14 +361,23 @@ export function scanFor(repoId: number): ScanResult | { error: string } {
           { service: svc("api", "web", "fastapi", { root: "apps/api", port: 8000, startCommand: "uvicorn main:app --host 0.0.0.0 --port 8000", healthPath: "/health" }), notes: ["FastAPI detected from requirements.txt."] },
           { service: svc("sync", "worker", "python", { root: "scripts", startCommand: "python sync.py" }), notes: ["No web server found. Added as a worker, change it if this is a job."] },
         ],
+        envFiles: [
+          envFile(".env", "prod", ["DATABASE_URL", "SECRET_KEY"]),
+          envFile(".env.local", "prod", ["SECRET_KEY"]),
+          envFile(".env.development", "dev", ["DATABASE_URL", "DEBUG"]),
+          envFile(".env.example", "example", ["DATABASE_URL", "SECRET_KEY", "DEBUG"], false),
+          envFile("apps/web/.env.production", "prod", ["NEXT_PUBLIC_API_URL"]),
+          envFile("apps/web/.env.test", "test", ["API_MOCK"]),
+          { ...envFile("apps/api/.env", "prod", ["REDIS_URL"]), problems: ["line 3: unterminated quote"] },
+        ],
         composeFiles: [
           { path: "docker-compose.yml", services: [{ service: svc("web", "web", "image", { port: 3000 }), notes: [] }, { service: svc("db", "data", "image", { port: 5432 }), notes: [] }], problems: [] },
           { path: "deploy/docker-compose.prod.yml", services: [], problems: ["Service db uses privileged mode, which is blocked.", "Service web mounts /var/run/docker.sock, which is blocked.", "Service web mounts ../secrets outside the repository."] },
         ],
       };
     case 4:
-      return { commitSha: sha(4), services: [{ service: svc("site", "web", "react", { port: 80, buildCommand: "npm run build" }), notes: ["Vite project. The built files are served by a small web server."] }], composeFiles: [] };
+      return { commitSha: sha(4), services: [{ service: svc("site", "web", "react", { port: 80, buildCommand: "npm run build" }), notes: ["Vite project. The built files are served by a small web server."] }], composeFiles: [], envFiles: [] };
     default:
-      return { commitSha: sha(repoId), services: [{ service: svc("app", "web", "dockerfile", { port: 3000 }), notes: ["Using the Dockerfile in the repository root."] }], composeFiles: [] };
+      return { commitSha: sha(repoId), services: [{ service: svc("app", "web", "dockerfile", { port: 3000 }), notes: ["Using the Dockerfile in the repository root."] }], composeFiles: [], envFiles: [] };
   }
 }
