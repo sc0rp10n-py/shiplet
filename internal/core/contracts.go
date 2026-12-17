@@ -65,6 +65,7 @@ type Toolchain struct {
 	NodeVersion    string // major, e.g. "24"
 	Standalone     bool   // Next.js output: "standalone"
 	OutputDir      string // React build output, e.g. "dist"
+	Generate       string // code generation that needs the source, e.g. "prisma generate"; runs before the build
 	// Python
 	PythonVersion string // e.g. "3.13"
 	PythonManager string // pip | uv | poetry | none
