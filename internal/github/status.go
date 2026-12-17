@@ -69,7 +69,7 @@ func (c *Client) postStatus(ctx context.Context, j statusJob) error {
 		"state":       state,
 		"context":     "shiplet/" + j.p.Slug + "-" + string(j.e.Name),
 		"description": desc,
-		"target_url":  c.Dashboard + "/projects/" + j.p.Slug + "/deployments/" + strconv.FormatInt(j.d.ID, 10),
+		"target_url":  c.Dashboard + "/deployments/" + strconv.FormatInt(j.d.ID, 10),
 	}
 	return c.api(ctx, "set commit status", http.MethodPost,
 		"/repos/"+owner+"/"+name+"/statuses/"+j.d.CommitSHA, tok, body, nil)
@@ -88,5 +88,15 @@ func statusFor(s core.DeployStatus) (state, desc string) {
 	case core.DeploySuperseded:
 		return "error", "Skipped for a newer commit"
 	}
-	return "pending", "Deploying (" + string(s) + ")"
+	step := map[core.DeployStatus]string{
+		core.DeployQueued:     "waiting",
+		core.DeployFetching:   "fetching code",
+		core.DeployBuilding:   "building",
+		core.DeployReleasing:  "running the release command",
+		core.DeployRollingOut: "starting the new version",
+	}[s]
+	if step == "" {
+		return "pending", "Deploying"
+	}
+	return "pending", "Deploying: " + step
 }

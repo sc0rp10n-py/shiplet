@@ -312,7 +312,7 @@ func (s *Server) deploy(r *http.Request, id identity) (any, error) {
 	if s.Wake != nil {
 		s.Wake()
 	}
-	return deployResponse{d.ID, fmt.Sprintf("%s/projects/%s/deployments/%d", s.DashboardURL, t.project.Slug, d.ID)}, nil
+	return deployResponse{d.ID, fmt.Sprintf("%s/deployments/%d", s.DashboardURL, d.ID)}, nil
 }
 
 // resolve pulls what the workflow pushed and gives it the same local name a

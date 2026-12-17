@@ -45,7 +45,7 @@ func TestCommitStatus(t *testing.T) {
 	for _, r := range calls {
 		b := jsonBody(t, r)
 		states = append(states, b["state"].(string))
-		if b["context"] != "shiplet/shop-prod" || b["target_url"] != "https://shiplet.example.com/projects/shop/deployments/9" {
+		if b["context"] != "shiplet/shop-prod" || b["target_url"] != "https://shiplet.example.com/deployments/9" {
 			t.Errorf("body = %s", r.Body)
 		}
 	}
