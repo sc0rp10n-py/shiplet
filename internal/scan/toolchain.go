@@ -55,6 +55,9 @@ func Toolchain(fsys fs.FS, svc core.Service) (core.Toolchain, error) {
 	if svc.Port != 0 {
 		tc.Port = svc.Port
 	}
+	// The release command runs in the built image, so it needs what the
+	// build had: migrations often run through tsx or another dev tool.
+	tc.KeepDevDeps = svc.ReleaseCommand != ""
 	// These have no useful template default for the start command.
 	switch tc.Framework {
 	case core.FrameworkFastify, core.FrameworkNode, core.FrameworkPython:
