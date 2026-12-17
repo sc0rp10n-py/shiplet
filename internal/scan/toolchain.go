@@ -98,6 +98,7 @@ func nodeToolchain(fsys fs.FS, svc core.Service, root, ctx string) (core.Toolcha
 	tc.PackageManager, tc.HasLockfile = detectManager(pkg, ctxPkg, lockDir)
 	tc.NodeVersion = detectNode(fsys, pkg, ctxPkg, root, ctx)
 	tc.InstallCommand = nodeInstallCommand(fsys, tc.PackageManager, tc.HasLockfile, pkg, ctxPkg, lockDir)
+	tc.Generate = nodeGenerate(pkg, ctxPkg)
 
 	switch svc.Framework {
 	case core.FrameworkNext:
@@ -113,6 +114,25 @@ func nodeToolchain(fsys fs.FS, svc core.Service, root, ctx string) (core.Toolcha
 		tc.StartCommand = nodeStartCommand(fsys, root, pkg)
 	}
 	return tc, nil
+}
+
+// nodeGenerate returns the code generation step the app needs between install
+// and build. Prisma's client is generated from prisma/schema.prisma, which is
+// not in the image yet when dependencies are installed (only the manifests
+// are), and newer npm versions skip the install scripts that used to do it.
+// It needs the prisma CLI; the client package alone cannot generate itself.
+func nodeGenerate(pkgs ...*packageJSON) string {
+	for _, p := range pkgs {
+		if p == nil {
+			continue
+		}
+		for _, deps := range []map[string]string{p.Dependencies, p.DevDependencies, p.OptionalDependencies} {
+			if _, ok := deps["prisma"]; ok {
+				return "prisma generate"
+			}
+		}
+	}
+	return ""
 }
 
 func buildOrDefault(pkg *packageJSON, pm, fallback string) string {

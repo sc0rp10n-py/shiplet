@@ -30,6 +30,25 @@ func TestToolchainNode(t *testing.T) {
 				eq(t, "standalone", tc.Standalone, false)
 				eq(t, "root", tc.Root, ".")
 			}},
+		{"prisma in dev dependencies generates the client", files{"package.json": `{"devDependencies":{"prisma":"^6"},"dependencies":{"@prisma/client":"^6"}}`, "package-lock.json": "{}"},
+			svc(core.FrameworkNode, "."), func(t *testing.T, tc core.Toolchain) {
+				eq(t, "generate", tc.Generate, "prisma generate")
+			}},
+		{"prisma in the workspace root counts for a member", files{
+			"package.json": `{"devDependencies":{"prisma":"^6"}}`, "package-lock.json": "{}",
+			"apps/api/package.json": `{}`},
+			core.Service{Framework: core.FrameworkNode, Root: "apps/api", Context: "."},
+			func(t *testing.T, tc core.Toolchain) {
+				eq(t, "generate", tc.Generate, "prisma generate")
+			}},
+		{"the client alone cannot generate", files{"package.json": `{"dependencies":{"@prisma/client":"^6"}}`, "package-lock.json": "{}"},
+			svc(core.FrameworkNode, "."), func(t *testing.T, tc core.Toolchain) {
+				eq(t, "generate", tc.Generate, "")
+			}},
+		{"no prisma, no generate", files{"package.json": `{}`, "package-lock.json": "{}"},
+			svc(core.FrameworkNext, "."), func(t *testing.T, tc core.Toolchain) {
+				eq(t, "generate", tc.Generate, "")
+			}},
 		{"no lockfile means loose install", files{"package.json": `{}`}, svc(core.FrameworkNext, "."),
 			func(t *testing.T, tc core.Toolchain) {
 				eq(t, "install", tc.InstallCommand, "npm install")

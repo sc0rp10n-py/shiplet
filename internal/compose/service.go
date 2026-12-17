@@ -90,6 +90,8 @@ func (r *renderer) service(p *plan, slot core.Color) (types.ServiceConfig, error
 	image := cs.Image
 	if img := in.Images[name]; img != "" {
 		image = img
+	} else if p.shares != "" {
+		image = in.Images[p.shares]
 	}
 	if image == "" {
 		return out, fmt.Errorf("service %q has no image", name)
@@ -99,7 +101,7 @@ func (r *renderer) service(p *plan, slot core.Color) (types.ServiceConfig, error
 	if out.PullPolicy == types.PullPolicyBuild || out.PullPolicy == types.PullPolicyRefresh {
 		out.PullPolicy = ""
 	}
-	if p.built {
+	if p.built || p.shares != "" {
 		out.PullPolicy = types.PullPolicyNever
 	}
 
