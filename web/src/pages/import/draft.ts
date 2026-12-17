@@ -63,7 +63,9 @@ export function validateServices(items: DraftService[]): ServiceErrors {
     if (!name) e.name = "Give the service a name";
     else if (!NAME.test(name)) e.name = "Use lowercase letters, numbers and dashes";
     else if ((seen.get(name) ?? 0) > 1) e.name = "Another service has this name";
-    if (port !== undefined && (!Number.isInteger(port) || port < 1 || port > 65535)) e.port = "Use a port from 1 to 65535";
+    // 0 means "no port", which only a web service must not have.
+    if (port && (!Number.isInteger(port) || port < 1 || port > 65535)) e.port = "Use a port from 1 to 65535";
+    else if (!port && it.input.type === "web") e.port = "A web service needs a port";
     if (Object.keys(e).length) out[it.key] = e;
   }
   return out;
