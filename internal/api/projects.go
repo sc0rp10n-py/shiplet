@@ -2,9 +2,11 @@ package api
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/sc0rp10n-py/shiplet/internal/core"
 	"github.com/sc0rp10n-py/shiplet/internal/store"
@@ -106,10 +108,18 @@ func (a *API) writeProject(w http.ResponseWriter, r *http.Request, status int, p
 // ---------------------------------------------------------------- create
 
 type createVar struct {
-	Service   string `json:"service"`
-	Key       string `json:"key"`
-	Value     string `json:"value"`
+	Service string `json:"service"`
+	Key     string `json:"key"`
+	Value   string `json:"value"`
+	// Sealed replaces Value for a value the scan of a .env file already
+	// sealed (base64). The value is never in clear on its way here.
+	Sealed string `json:"sealed"`
+	// Env is "prod" (the default) or "dev".
+	Env       string `json:"env"`
 	BuildTime *bool  `json:"buildTime"`
+
+	env        core.EnvName // set by checkCreateVars
+	ciphertext []byte       // set by checkCreateVars for a Sealed value
 }
 
 type projectCreate struct {
@@ -229,13 +239,16 @@ func (a *API) createProject(w http.ResponseWriter, r *http.Request) {
 		np.Routes = append(np.Routes, store.NewRoute{Env: h.env, Service: h.service, Host: h.host})
 	}
 	for _, v := range vars {
-		sealed, err := a.o.Sealer.Seal([]byte(v.Value))
-		if err != nil {
-			a.serverError(w, r, fmt.Errorf("seal value: %w", err))
-			return
+		sealed := v.ciphertext
+		if sealed == nil {
+			var err error
+			if sealed, err = a.o.Sealer.Seal([]byte(v.Value)); err != nil {
+				a.serverError(w, r, fmt.Errorf("seal value: %w", err))
+				return
+			}
 		}
 		np.EnvVars = append(np.EnvVars, store.NewEnvVar{
-			Env: core.EnvProd, Service: v.Service, Key: v.Key, Ciphertext: sealed, BuildTime: v.buildTime(),
+			Env: v.env, Service: v.Service, Key: v.Key, Ciphertext: sealed, BuildTime: v.buildTime(),
 		})
 	}
 	p, err := a.o.Store.CreateProject(ctx, np)
@@ -275,14 +288,32 @@ func (a *API) checkCreateVars(in []createVar, services map[string]int) ([]create
 		return nil, errs
 	}
 	var out []createVar
-	at := map[[2]string]int{}
+	at := map[[3]string]int{}
 	for i, v := range in {
 		key := fmt.Sprintf("vars[%d].", i)
 		ok := true
 		if err := core.ValidEnvKey(v.Key); err != nil {
 			errs[key+"key"], ok = err.Error(), false
 		}
-		if err := validValue(v.Value); err != nil {
+		switch v.Env {
+		case "", string(core.EnvProd):
+			v.env = core.EnvProd
+		case string(core.EnvDev):
+			v.env = core.EnvDev
+		default:
+			errs[key+"env"], ok = "use prod or dev", false
+		}
+		if v.Sealed != "" {
+			ct, err := decodeSealed(v.Sealed)
+			switch {
+			case v.Value != "":
+				errs[key+"sealed"], ok = "send a value or a sealed value, not both", false
+			case err != nil:
+				errs[key+"sealed"], ok = err.Error(), false
+			default:
+				v.ciphertext = ct
+			}
+		} else if err := validValue(v.Value); err != nil {
 			errs[key+"value"], ok = err.Error(), false
 		}
 		if _, known := services[v.Service]; v.Service != "" && !known {
@@ -291,7 +322,7 @@ func (a *API) checkCreateVars(in []createVar, services map[string]int) ([]create
 		if !ok {
 			continue
 		}
-		id := [2]string{v.Service, v.Key}
+		id := [3]string{string(v.env), v.Service, v.Key}
 		if j, dup := at[id]; dup {
 			out[j] = v
 			continue
@@ -300,6 +331,23 @@ func (a *API) checkCreateVars(in []createVar, services map[string]int) ([]create
 		out = append(out, v)
 	}
 	return out, errs
+}
+
+// ageHeader starts every value sealed by the secrets package.
+const ageHeader = "age-encryption.org/v1\n"
+
+// decodeSealed reads a sealed value from a scan. It cannot tell whether the
+// value is sealed for this server (only the worker can open it), but it
+// refuses anything that is not an age file or is too large.
+func decodeSealed(s string) ([]byte, error) {
+	ct, err := base64.StdEncoding.DecodeString(s)
+	if err != nil || !strings.HasPrefix(string(ct), ageHeader) {
+		return nil, errors.New("not a sealed value")
+	}
+	if len(ct) > maxValueBytes+1024 {
+		return nil, errors.New("value is larger than 64 KB")
+	}
+	return ct, nil
 }
 
 type plannedHost struct {

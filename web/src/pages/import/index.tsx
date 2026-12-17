@@ -11,7 +11,7 @@ import { queryClient, reposQuery, scanQuery, stateQuery } from "@/lib/queries";
 import type { Project, ProjectCreate, Repo } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { DeployStep } from "./deploy-step";
-import { draftFromScan, slugError, validateServices, type Draft, type DraftService, type ScanDraft } from "./draft";
+import { draftFromScan, slugError, validateServices, varsFromEnvFiles, type Draft, type DraftService, type ScanDraft } from "./draft";
 import { RepoStep } from "./repo-step";
 import { ServicesStep } from "./services-step";
 import { ValuesStep } from "./values-step";
@@ -19,7 +19,7 @@ import { ValuesStep } from "./values-step";
 const route = getRouteApi("/import");
 const STEPS = ["Repository", "Services", "Values", "Deploy"];
 
-const initial: Draft = { repo: null, source: null, vars: [], slug: null, branch: null, buildMode: "server", main: null, deploy: true };
+const initial: Draft = { repo: null, source: null, vars: [], slug: null, branch: null, buildMode: "server", main: null, deploy: true, envChoices: {} };
 
 export function ImportPage() {
   return <Wizard />;
@@ -60,7 +60,11 @@ function Wizard() {
   const slug = d.slug ?? slugify(repo?.fullName.split("/")[1] ?? "");
   const branch = d.branch ?? repo?.defaultBranch ?? "main";
   const names = new Set(inputs.map((s) => s.name));
-  const liveVars = d.vars.filter((v) => v.service === "" || names.has(v.service));
+  const roots = inputs.map((s) => ({ name: s.name, root: s.root ?? "." }));
+  const envFiles = result?.envFiles ?? [];
+  const pasted = d.vars.filter((v) => v.service === "" || names.has(v.service));
+  // Values from repository files come first, so a pasted value replaces one from a file.
+  const liveVars = [...varsFromEnvFiles(envFiles, d.envChoices, roots), ...pasted];
 
   const setServices = (list: DraftService[]) => {
     if (!draft) return;
@@ -78,7 +82,7 @@ function Wizard() {
         buildMode: d.buildMode,
         services: inputs.map(cleanService),
         mainService: main,
-        vars: liveVars.map((v) => ({ service: v.service, key: v.key, value: v.value, buildTime: v.buildTime })),
+        vars: liveVars.map((v) => ({ service: v.service, env: v.env, key: v.key, buildTime: v.buildTime, ...(v.sealed ? { sealed: v.sealed } : { value: v.value }) })),
         deploy: d.deploy,
         ...(compose ? { composeFile: compose.path } : {}),
       };
@@ -143,7 +147,7 @@ function Wizard() {
         {step === 1 && (
           <ServicesStep scan={scanQ.data} draft={draft} config={result?.config} source={source} errors={errors} onSource={(path) => patch({ source: path, main: null })} onServices={setServices} onRescan={rescan} />
         )}
-        {step === 2 && <ValuesStep services={inputs.map((s) => s.name)} vars={liveVars} onChange={(vars) => patch({ vars })} />}
+        {step === 2 && <ValuesStep services={roots} vars={pasted} onChange={(vars) => patch({ vars })} envFiles={envFiles} choices={d.envChoices} onChoice={(path, choice) => patch({ envChoices: { ...d.envChoices, [path]: choice } })} />}
         {step === 3 && repo && (
           <DeployStep
             slug={slug}
@@ -154,7 +158,7 @@ function Wizard() {
             deploy={d.deploy}
             services={inputs}
             varCount={liveVars.length}
-            orphaned={d.vars.length - liveVars.length}
+            orphaned={d.vars.length - pasted.length}
             baseDomain={state.data?.baseDomain ?? "example.com"}
             serverErrors={serverErrors}
             onChange={(p) => patch(p)}

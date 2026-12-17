@@ -1,4 +1,5 @@
 import { isValidSlug } from "@/lib/addresses";
+import { isPublicKey } from "@/lib/dotenv";
 import type { BuildMode, Repo, ScanResult, ServiceInput } from "@/lib/types";
 
 export interface DraftService {
@@ -17,13 +18,21 @@ export interface ScanDraft {
   services: DraftService[];
   composeFiles: ComposeDraft[];
 }
+export type VarEnv = "prod" | "dev";
 export interface StagedVar {
   /** Service name, or "" for shared. */
   service: string;
+  env: VarEnv;
   key: string;
   value: string;
   buildTime: boolean;
+  /** A value the scan of a repository file sealed. It has no `value`: the browser never sees it. */
+  sealed?: string;
+  /** The repository file it came from. */
+  source?: string;
 }
+/** What to do with a .env file of the repository. */
+export type EnvChoice = VarEnv | "skip";
 export interface Draft {
   repo: Repo | null;
   /** "" means the services Shiplet found, otherwise the path of a Compose file. null means not chosen yet: follow shiplet.json, else the services found. */
@@ -36,6 +45,8 @@ export interface Draft {
   /** null means "use the default"; the default is always sent explicitly. */
   main: string | null;
   deploy: boolean;
+  /** What the user chose for each .env file, by path. A file not in here gets its default. */
+  envChoices: Record<string, EnvChoice>;
 }
 
 let counter = 0;
@@ -75,4 +86,46 @@ export function slugError(slug: string): string {
   if (!slug) return "Give the project a name";
   if (!isValidSlug(slug)) return "Use lowercase letters, numbers and dashes, and start and end with a letter or number";
   return "";
+}
+
+export type EnvFile = ScanResult["envFiles"][number];
+
+/** The service a .env file belongs to: "" is shared by all services. `found` is false for a folder no service lives in. */
+export function envFileTarget(file: Pick<EnvFile, "dir">, services: { name: string; root: string }[]): { service: string; found: boolean } {
+  if (file.dir === ".") return { service: "", found: true };
+  let best: { name: string; root: string } | undefined;
+  for (const s of services) {
+    const inside = s.root !== "." && (file.dir === s.root || file.dir.startsWith(`${s.root}/`));
+    if (inside && (!best || s.root.length > best.root.length)) best = s;
+  }
+  return best ? { service: best.name, found: true } : { service: "", found: false };
+}
+
+/**
+ * The environment a file is imported into unless the user says otherwise. The names decide:
+ * .env and .env.local are production, .env.development and .env.dev are dev.
+ * Test and example files are skipped, and so are files in a folder no service lives in.
+ */
+export function defaultEnvChoice(file: Pick<EnvFile, "kind" | "dir">, services: { name: string; root: string }[]): EnvChoice {
+  if (!envFileTarget(file, services).found) return "skip";
+  return file.kind === "prod" ? "prod" : file.kind === "dev" ? "dev" : "skip";
+}
+
+/**
+ * The values of the chosen files. Files come in load order, so a later file replaces an earlier one
+ * for the same environment, service and key.
+ */
+export function varsFromEnvFiles(files: EnvFile[], choices: Record<string, EnvChoice>, services: { name: string; root: string }[]): StagedVar[] {
+  const out = new Map<string, StagedVar>();
+  for (const f of files) {
+    const choice = choices[f.path] ?? defaultEnvChoice(f, services);
+    if (choice === "skip") continue;
+    const { service } = envFileTarget(f, services);
+    for (const v of f.vars) {
+      out.set(`${choice}\u0000${service}\u0000${v.key}`, {
+        service, env: choice, key: v.key, value: "", sealed: v.sealed, source: f.path, buildTime: isPublicKey(v.key),
+      });
+    }
+  }
+  return [...out.values()];
 }

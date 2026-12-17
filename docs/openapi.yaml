@@ -351,10 +351,14 @@ components:
         result: { $ref: "#/components/schemas/ScanResult" }
     ScanResult:
       type: object
-      required: [commitSha, services, composeFiles]
+      required: [commitSha, services, composeFiles, envFiles]
       properties:
         commitSha: { type: string }
         services: { type: array, items: { $ref: "#/components/schemas/Proposal" } }
+        envFiles:
+          type: array
+          description: The .env files committed to the repo, shallow folders first and in load order inside a folder, so applying them in order lets later files win.
+          items: { $ref: "#/components/schemas/EnvFile" }
         composeFiles:
           type: array
           items:
@@ -371,6 +375,29 @@ components:
           properties:
             path: { type: string }
             compose: { type: string, description: The Compose file the config picks, or "" when it lists services }
+    EnvFile:
+      type: object
+      required: [path, dir, name, kind, vars, problems]
+      properties:
+        path: { type: string, description: Repo-relative path }
+        dir: { type: string, description: 'Folder of the file, "." for the repo root' }
+        name: { type: string }
+        kind:
+          type: string
+          enum: [prod, dev, test, example]
+          description: |
+            The environment the file name stands for. `.env`, `.env.local`, `.env.production` and `.env.prod` are prod.
+            `.env.development` and `.env.dev` are dev. `.env.test` is test, and Shiplet has no test environment.
+            `.env.example` and friends are example files, which have keys only.
+        vars:
+          type: array
+          items:
+            type: object
+            required: [key]
+            properties:
+              key: { type: string }
+              sealed: { type: string, description: "The value encrypted for this server, base64. Send it back as `sealed` in `vars` of POST /projects. Absent for example files" }
+        problems: { type: array, items: { type: string }, description: "Lines that could not be read. Never holds a value" }
     Proposal:
       type: object
       required: [service, notes]
@@ -438,11 +465,17 @@ components:
         mainService: { type: string, description: Web service that gets the bare project host. Defaults to a frontend (nextjs, react, or a name such as web), else the first web service }
         vars:
           type: array
-          description: Production values to set before the first deploy
+          description: Values to set before the first deploy, for prod unless `env` says dev
           items:
             type: object
-            required: [key, value]
-            properties: { service: { type: string, description: Service name, or empty for shared }, key: { type: string }, value: { type: string }, buildTime: { type: boolean } }
+            required: [key]
+            properties:
+              service: { type: string, description: Service name, or empty for shared }
+              key: { type: string }
+              value: { type: string }
+              sealed: { type: string, description: "A value sealed by a scan of a .env file, instead of `value`" }
+              env: { type: string, enum: [prod, dev], default: prod }
+              buildTime: { type: boolean }
         deploy: { type: boolean, default: true }
     Environment:
       type: object

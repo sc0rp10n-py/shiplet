@@ -1,4 +1,4 @@
-package api
+package dotenv
 
 import (
 	"fmt"
@@ -11,7 +11,7 @@ import (
 )
 
 func TestDotenv(t *testing.T) {
-	type kv = dotenvPair
+	type kv = Pair
 	cases := []struct {
 		name string
 		in   string
@@ -45,7 +45,7 @@ func TestDotenv(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got, errs := parseDotenv(c.in)
+			got, errs := Parse(c.in)
 			if !reflect.DeepEqual(got, c.want) && !(len(got) == 0 && len(c.want) == 0) {
 				t.Errorf("pairs\n got %q\nwant %q", got, c.want)
 			}
@@ -61,12 +61,12 @@ func TestDotenv(t *testing.T) {
 }
 
 func TestDotenvLimits(t *testing.T) {
-	big := strings.Repeat("v", maxValueBytes+1)
-	_, errs := parseDotenv("A=" + big + "\nB=ok")
+	big := strings.Repeat("v", MaxValueBytes+1)
+	_, errs := Parse("A=" + big + "\nB=ok")
 	if len(errs) != 1 || errs[0].Line != 1 || strings.Contains(errs[0].Msg, "vvv") {
 		t.Fatalf("%+v", errs)
 	}
-	pairs, errs := parseDotenv("A=" + big[:maxValueBytes])
+	pairs, errs := Parse("A=" + big[:MaxValueBytes])
 	if len(errs) != 0 || len(pairs) != 1 {
 		t.Fatalf("exactly 64 KB is fine: %+v", errs)
 	}
@@ -76,7 +76,7 @@ func TestDotenvLimits(t *testing.T) {
 func TestDotenvErrorsDoNotEchoInput(t *testing.T) {
 	secret := "hunter2-SECRET"
 	for _, in := range []string{secret, "A=\"" + secret, "A=\"x\" " + secret, secret + " B=1", "1" + secret + "=x", "A=" + secret + "\x00"} {
-		_, errs := parseDotenv(in)
+		_, errs := Parse(in)
 		if len(errs) == 0 {
 			t.Errorf("%q: expected an error", in)
 		}
@@ -93,11 +93,11 @@ func FuzzDotenv(f *testing.F) {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, in string) {
-		pairs, errs := parseDotenv(in)
+		pairs, errs := Parse(in)
 		lines := strings.Count(in, "\n") + 1
 		seen := map[string]bool{}
 		for _, p := range pairs {
-			if core.ValidEnvKey(p.Key) != nil || len(p.Value) > maxValueBytes || strings.ContainsRune(p.Value, 0) || seen[p.Key] {
+			if core.ValidEnvKey(p.Key) != nil || len(p.Value) > MaxValueBytes || strings.ContainsRune(p.Value, 0) || seen[p.Key] {
 				t.Fatalf("bad pair %q", p)
 			}
 			seen[p.Key] = true
@@ -129,7 +129,7 @@ func FuzzDotenvRoundTrip(f *testing.F) {
 		}
 		esc := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`, "\r", `\r`).Replace(value)
 		for _, in := range []string{`K="` + esc + `"`, "export K = \"" + esc + "\" # c\r\n"} {
-			pairs, errs := parseDotenv(in)
+			pairs, errs := Parse(in)
 			if len(errs) != 0 || len(pairs) != 1 || pairs[0].Value != value {
 				t.Fatalf("value %q written as %q parsed to %q (errors %v)", value, in, pairs, errs)
 			}
@@ -137,7 +137,7 @@ func FuzzDotenvRoundTrip(f *testing.F) {
 		// Single quotes keep everything literal, unless the value has a quote
 		// (or a CR, which a CRLF line ending would make ambiguous).
 		if !strings.ContainsAny(value, "'\r") {
-			pairs, errs := parseDotenv("K='" + value + "'")
+			pairs, errs := Parse("K='" + value + "'")
 			if len(errs) != 0 || len(pairs) != 1 || pairs[0].Value != value {
 				t.Fatalf("single quoted %q parsed to %q (%v)", value, pairs, errs)
 			}

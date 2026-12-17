@@ -128,6 +128,18 @@ type scanResultView struct {
 	Services     []proposalView    `json:"services"`
 	ComposeFiles []composeScanView `json:"composeFiles"`
 	Config       *core.ConfigInfo  `json:"config,omitempty"`
+	EnvFiles     []envFileView     `json:"envFiles"`
+}
+
+// envFileView is a .env file of the repo. Its values are sealed: the browser
+// can hand them back to create the project but cannot read them.
+type envFileView struct {
+	Path     string            `json:"path"`
+	Dir      string            `json:"dir"`
+	Name     string            `json:"name"`
+	Kind     string            `json:"kind"`
+	Vars     []core.EnvFileVar `json:"vars"`
+	Problems []string          `json:"problems"`
 }
 
 func proposals(in []core.Proposal) []proposalView {
@@ -159,7 +171,10 @@ func (a *API) getScan(w http.ResponseWriter, r *http.Request) {
 	}{Status: sc.Status, Error: sc.Error}
 	if sc.Result != nil {
 		res := &scanResultView{CommitSHA: sc.Result.CommitSHA, Services: proposals(sc.Result.Services), Config: sc.Result.Config,
-			ComposeFiles: make([]composeScanView, 0, len(sc.Result.ComposeFiles))}
+			ComposeFiles: make([]composeScanView, 0, len(sc.Result.ComposeFiles)), EnvFiles: make([]envFileView, 0, len(sc.Result.EnvFiles))}
+		for _, f := range sc.Result.EnvFiles {
+			res.EnvFiles = append(res.EnvFiles, envFileView{Path: f.Path, Dir: f.Dir, Name: f.Name, Kind: f.Kind, Vars: nonNil(f.Vars), Problems: nonNil(f.Problems)})
+		}
 		for _, cf := range sc.Result.ComposeFiles {
 			res.ComposeFiles = append(res.ComposeFiles, composeScanView{Path: cf.Path, Services: proposals(cf.Services), Problems: nonNil(cf.Problems)})
 		}
