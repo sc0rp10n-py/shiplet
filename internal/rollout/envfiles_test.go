@@ -3,12 +3,18 @@ package rollout
 import (
 	"bytes"
 	"context"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
+	"time"
+	"unicode/utf8"
 
 	"github.com/sc0rp10n-py/shiplet/internal/core"
 	"github.com/sc0rp10n-py/shiplet/internal/dotenv"
@@ -371,5 +377,114 @@ func TestPushSkipsEnvSyncForRollbacksAndSettingsRedeploys(t *testing.T) {
 				t.Errorf("values were changed: %v", g.stored(t))
 			}
 		})
+	}
+}
+
+func TestFillEmptyChanges(t *testing.T) {
+	now := map[[2]string]envEntry{
+		{"", "EMPTY_FILLED"}:   entry(".env.production", "", "real"),
+		{"", "EMPTY_BLANK"}:    entry(".env.production", "", ""),
+		{"", "SET"}:            entry(".env.production", "", "from-file"),
+		{"", "NOT_STORED"}:     entry(".env.production", "", "v"),
+		{"", "WHITESPACE"}:     entry(".env.production", "", "x"),
+		{"web", "SERVICE_KEY"}: entry("apps/web/.env", "web", "w"),
+	}
+	stored := values{
+		shared: map[string]string{"EMPTY_FILLED": "", "EMPTY_BLANK": "", "SET": "dashboard", "WHITESPACE": "  "},
+		perSvc: map[string]map[string]string{"web": {"SERVICE_KEY": ""}},
+	}
+	var got []string
+	for _, c := range fillEmptyChanges(now, stored) {
+		if !c.wasEmpty {
+			t.Errorf("%s is not marked as filled", c.key)
+		}
+		got = append(got, c.key)
+	}
+	sort.Strings(got)
+	if want := []string{"EMPTY_FILLED", "SERVICE_KEY", "WHITESPACE"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("filled %v, want %v", got, want)
+	}
+}
+
+func TestMergeEnvChangesPrefersTheDiff(t *testing.T) {
+	diff := []envChange{{file: ".env", key: "A", value: "from-diff"}}
+	fill := []envChange{{file: ".env", key: "A", value: "from-fill", wasEmpty: true}, {file: ".env", key: "B", value: "b", wasEmpty: true}}
+	got := mergeEnvChanges(diff, fill)
+	if len(got) != 2 || got[0].value != "from-diff" || got[1].key != "B" {
+		t.Errorf("merged %+v", got)
+	}
+}
+
+// A blank Shiplet holds gets the file's value even when the push did not touch
+// any env file, which is how a project imported from a template catches up.
+func TestPushFillsEmptyValuesFromUnchangedFiles(t *testing.T) {
+	g := newSyncRig(t)
+	g.set(t, "ENCRYPTION_KEY", "", false)
+	g.set(t, "SMTP_PASS", "", false)
+	g.set(t, "DATABASE_URL", "postgres://dashboard@db/app", false)
+	g.push(t, map[string]string{".env": "ENCRYPTION_KEY=key-from-file\nSMTP_PASS=\nDATABASE_URL=postgres://template@db/app\nNEVER_STORED=x\n"})
+
+	got := g.stored(t)
+	want := map[string]string{
+		"ENCRYPTION_KEY": "key-from-file",               // empty in Shiplet, filled in the file
+		"SMTP_PASS":      "",                            // blank in both
+		"DATABASE_URL":   "postgres://dashboard@db/app", // a working value is never replaced
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("stored = %v\nwant     %v", got, want)
+	}
+	if !strings.Contains(g.log.String(), "ENCRYPTION_KEY (was empty)") {
+		t.Errorf("log:\n%s", g.log)
+	}
+	if strings.Contains(g.log.String(), "key-from-file") {
+		t.Error("a value reached the log")
+	}
+
+	// Pushing again changes nothing and says nothing.
+	g.push(t, map[string]string{"README.md": "hi"})
+	if g.log.Len() != 0 {
+		t.Errorf("second push logged %q", g.log)
+	}
+}
+
+// ---------------------------------------------------------------- health
+
+func TestAnswerSummary(t *testing.T) {
+	cases := map[string]string{
+		"{\"status\":\"degraded\",\"db\":false}\n": `{"status":"degraded","db":false}`,
+		"a\x00b\x1b[31m  c\n\n d":                  "ab[31m c d",
+		"":                                         "",
+	}
+	for in, want := range cases {
+		if got := answerSummary([]byte(in)); got != want {
+			t.Errorf("answerSummary(%q) = %q, want %q", in, got, want)
+		}
+	}
+	long := answerSummary([]byte(strings.Repeat("é", 400)))
+	if !strings.HasSuffix(long, "...") || len(long) > 310 || !utf8.ValidString(long) {
+		t.Errorf("long answer: %d bytes, valid=%v", len(long), utf8.ValidString(long))
+	}
+}
+
+// When the health check never passes, the log says what the app answered.
+func TestWaitHTTPLogsTheLastAnswer(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		w.Write([]byte(`{"status":"degraded","db":false}`))
+	}))
+	defer srv.Close()
+	f := newConfigRun(t, "")
+	r := f.r
+	r.stack = &stack{docker: Docker{}, name: "t", dir: t.TempDir()}
+	var log bytes.Buffer
+	r.log = &log
+	ctx, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
+	defer cancel()
+	err := r.waitHTTP(ctx, core.RenderedService{Name: "web", Compose: "web-blue", HostPort: srv.Listener.Addr().(*net.TCPAddr).Port})
+	if err == nil || !strings.Contains(err.Error(), "status 503") {
+		t.Fatalf("err = %v", err)
+	}
+	if !strings.Contains(log.String(), `The last answer of web/ was: {"status":"degraded","db":false}`) {
+		t.Errorf("log:\n%s", log.String())
 	}
 }

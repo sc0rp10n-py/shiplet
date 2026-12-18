@@ -3,6 +3,7 @@ package rollout
 import (
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"strconv"
@@ -43,9 +44,13 @@ func (r *run) waitHTTP(ctx context.Context, s core.RenderedService) error {
 		Timeout:       5 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	last := "no answer"
+	last, lastBody := "no answer", ""
 	for {
 		if ctx.Err() != nil {
+			if lastBody != "" {
+				// Apps often say why in the body, while their own log stays quiet.
+				r.say("The last answer of %s%s was: %s", s.Name, path, lastBody)
+			}
 			return fmt.Errorf("%s did not become healthy on port %d%s in time (%s)", s.Name, svc.Port, path, last)
 		}
 		if err := r.crashed(ctx, s); err != nil {
@@ -60,11 +65,12 @@ func (r *run) waitHTTP(ctx context.Context, s core.RenderedService) error {
 		}
 		req.Header.Set("User-Agent", "shiplet-health")
 		if resp, err := client.Do(req); err == nil {
+			body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 			resp.Body.Close()
 			if healthy(path, resp.StatusCode) {
 				return nil
 			}
-			last = "status " + strconv.Itoa(resp.StatusCode)
+			last, lastBody = "status "+strconv.Itoa(resp.StatusCode), answerSummary(body)
 		}
 		sleep(ctx, 500*time.Millisecond)
 	}
@@ -149,4 +155,19 @@ func (r *run) tail(ctx context.Context, s core.RenderedService) {
 			_ = r.Docker.Stream(ctx, r.log, "logs", "--tail", "60", c.id)
 		}
 	}
+}
+
+// answerSummary makes the start of a response body fit on one log line.
+func answerSummary(b []byte) string {
+	s := strings.Map(func(r rune) rune {
+		if r < 0x20 && r != '\n' && r != '\t' || r == 0x7f {
+			return -1
+		}
+		return r
+	}, strings.ToValidUTF8(string(b), ""))
+	s = strings.Join(strings.Fields(s), " ")
+	if len(s) > 300 {
+		s = strings.ToValidUTF8(s[:300], "") + "..."
+	}
+	return s
 }
