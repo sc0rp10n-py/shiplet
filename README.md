@@ -136,11 +136,18 @@ environment being deployed (`.env`, `.env.local` and `.env.production` for
 production, `.env.development` for dev). Only changed lines count, so a value
 you edited on the Environment tab stays until the file changes that name again.
 A blank value never replaces anything, and a name removed from a file is not
-deleted. The log lists the names, never the values. Names the files have that
-Shiplet still has no value for, or holds empty, are listed too. Rollbacks, the
+deleted. One thing is applied on every deploy: a name Shiplet holds empty that
+the file gives a value, since an empty value is not one anyone chose to keep.
+The log lists the names, never the values. Names the files have that
+Shiplet still has no value for are listed too. Rollbacks, the
 redeploy after a settings change and Compose projects are skipped, because a
 Compose project reads its `env_file` entries on every deploy. Use "Edit" on the
 Environment tab to change a value by hand.
+
+**When a service does not become healthy.** The deploy log shows the last
+answer of its health path, for example `{"status":"degraded","db":false}`,
+before the container's last output, because an app often explains itself there
+while its own log stays quiet.
 
 **Reaching services on the server.** Every service can resolve
 `host.docker.internal` to the machine that runs Docker, the same name Docker

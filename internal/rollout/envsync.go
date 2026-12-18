@@ -17,10 +17,11 @@ import (
 // maxEnvValueBytes is the largest value the API accepts.
 const maxEnvValueBytes = 64 << 10
 
-// envChange is one value the repository changed since the last sync.
+// envChange is one value to store from a file.
 type envChange struct {
 	file, scope, key, value string
 	isNew                   bool // the name was not in the files before
+	wasEmpty                bool // Shiplet held the name empty and the file has a value
 }
 
 // syncEnvFiles applies what changed in the repository's .env files since the
@@ -30,6 +31,10 @@ type envChange struct {
 // dashboard stays until the file changes that name again, and a name removed
 // from a file is never deleted. A blank value never replaces anything: files
 // are often templates, and a blank would turn a working value into "not set".
+//
+// One thing is applied whether or not the file changed: a name Shiplet holds
+// empty that the file gives a value. An empty value is not one anyone chose
+// to keep, and filling it cannot break something that works.
 //
 // It never fails the deploy. It skips what syncConfig skips: rollbacks and
 // the redeploy after a settings change. Compose projects read their env_file
@@ -57,49 +62,55 @@ func (r *run) syncEnvFilesSince(ctx context.Context) error {
 	if cur == "" {
 		return nil
 	}
-	record := func() error { return r.Store.SetEnvSyncSHA(ctx, r.env.ID, cur) }
-
-	base := r.env.EnvSyncSHA
-	if base == "" {
-		base = r.firstEnvBase(ctx, cur)
-	}
-	if base == "" || base == cur {
-		return record() // nothing to compare with yet
-	}
-	changed, ok := r.Git.Changed(ctx, r.remote, base, cur)
-	if !ok {
-		r.say("The previous commit is no longer in the repository, so changes of the environment files cannot be compared.")
-		return record()
-	}
-	if !touchesEnvFile(changed) {
-		return record()
-	}
-
-	prevDir := r.checkout + ".base"
-	_ = os.RemoveAll(prevDir)
-	defer os.RemoveAll(prevDir)
-	if err := r.Git.Checkout(ctx, r.remote, base, prevDir); err != nil {
-		return err
-	}
-	before, err := readEnvSources(prevDir)
-	if err != nil {
-		return err
-	}
 	after, err := readEnvSources(r.checkout)
 	if err != nil {
 		return err
 	}
-	changes := envChanges(
-		finalEnvValues(before, r.env.Name, r.services),
-		finalEnvValues(after, r.env.Name, r.services),
-		r.values,
-	)
+	now := finalEnvValues(after, r.env.Name, r.services)
+
+	diff, diffErr := r.envDiffChanges(ctx, cur, now)
+	changes := mergeEnvChanges(diff, fillEmptyChanges(now, r.values))
 	if len(changes) > 0 {
 		if err := r.applyEnvChanges(ctx, changes); err != nil {
 			return err
 		}
 	}
-	return record()
+	if diffErr != nil {
+		return diffErr // the commit is not recorded, so the next deploy tries again
+	}
+	return r.Store.SetEnvSyncSHA(ctx, r.env.ID, cur)
+}
+
+// envDiffChanges lists what the files changed between the last synced commit
+// and this one. Without a commit to compare with, or when no env file
+// changed, there is nothing to list.
+func (r *run) envDiffChanges(ctx context.Context, cur string, now map[[2]string]envEntry) ([]envChange, error) {
+	base := r.env.EnvSyncSHA
+	if base == "" {
+		base = r.firstEnvBase(ctx, cur)
+	}
+	if base == "" || base == cur {
+		return nil, nil
+	}
+	changed, ok := r.Git.Changed(ctx, r.remote, base, cur)
+	if !ok {
+		r.say("The previous commit is no longer in the repository, so changes of the environment files cannot be compared.")
+		return nil, nil
+	}
+	if !touchesEnvFile(changed) {
+		return nil, nil
+	}
+	prevDir := r.checkout + ".base"
+	_ = os.RemoveAll(prevDir)
+	defer os.RemoveAll(prevDir)
+	if err := r.Git.Checkout(ctx, r.remote, base, prevDir); err != nil {
+		return nil, err
+	}
+	before, err := readEnvSources(prevDir)
+	if err != nil {
+		return nil, err
+	}
+	return envChanges(finalEnvValues(before, r.env.Name, r.services), now, r.values), nil
 }
 
 // firstEnvBase is where to start for an environment that has never synced:
@@ -160,6 +171,45 @@ func envChanges(before, after map[[2]string]envEntry, stored values) []envChange
 			continue
 		}
 		out = append(out, envChange{file: e.file, scope: e.scope, key: k[1], value: e.value, isNew: !existed})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].file != out[j].file {
+			return out[i].file < out[j].file
+		}
+		return out[i].key < out[j].key
+	})
+	return out
+}
+
+// fillEmptyChanges lists names Shiplet holds empty that the files give a
+// value. A name Shiplet does not have at all is left alone: someone may have
+// removed it on purpose.
+func fillEmptyChanges(now map[[2]string]envEntry, stored values) []envChange {
+	var out []envChange
+	for k, e := range now {
+		if strings.TrimSpace(e.value) == "" || len(e.value) > maxEnvValueBytes || strings.ContainsRune(e.value, 0) || core.ValidEnvKey(k[1]) != nil {
+			continue
+		}
+		if have, ok := stored.exact(e.scope, k[1]); ok && strings.TrimSpace(have) == "" {
+			out = append(out, envChange{file: e.file, scope: e.scope, key: k[1], value: e.value, wasEmpty: true})
+		}
+	}
+	return out
+}
+
+// mergeEnvChanges joins the lists, a change from the diff winning, sorted by
+// file and name.
+func mergeEnvChanges(lists ...[]envChange) []envChange {
+	seen := map[[2]string]bool{}
+	var out []envChange
+	for _, l := range lists {
+		for _, c := range l {
+			k := [2]string{c.scope, c.key}
+			if !seen[k] {
+				seen[k] = true
+				out = append(out, c)
+			}
+		}
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].file != out[j].file {
@@ -257,7 +307,10 @@ func envChangeLines(changes []envChange) []string {
 			files = append(files, c.file)
 		}
 		tag := "changed"
-		if c.isNew {
+		switch {
+		case c.wasEmpty:
+			tag = "was empty"
+		case c.isNew:
 			tag = "new"
 		}
 		byFile[c.file] = append(byFile[c.file], fmt.Sprintf("%s (%s)", c.key, tag))
