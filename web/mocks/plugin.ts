@@ -75,6 +75,7 @@ export function mockApi(): Plugin {
   }
   function view(p: Project): Project {
     refreshEnvs(st, p);
+    p.repoId = st.repos.find((r) => r.fullName === p.repoFullName)?.id;
     return p;
   }
 
@@ -378,6 +379,15 @@ export function mockApi(): Plugin {
     const p = project(m[1]!);
     if (!p) return fail(404, "project not found");
     if (body.buildMode === "server" || body.buildMode === "actions") p.buildMode = body.buildMode;
+    if (typeof body.composeFile === "string") {
+      const file = body.composeFile.trim();
+      if (/^\/|\.\./.test(file)) return fail(422, "Some values are not valid.", { composeFile: "use a path inside the repository" });
+      if (file !== (p.composeFile ?? "")) {
+        if (file) p.composeFile = file;
+        else delete p.composeFile;
+        pend(p.slug);
+      }
+    }
     emitChange();
     return json(view(p));
   });

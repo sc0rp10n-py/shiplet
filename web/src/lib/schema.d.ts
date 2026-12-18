@@ -884,6 +884,8 @@ export interface paths {
                 content: {
                     "application/json": {
                         buildMode?: components["schemas"]["BuildMode"];
+                        /** @description Where the services come from: a repo-relative Compose file, or "" for the services Shiplet keeps. Takes effect at the next deploy. */
+                        composeFile?: string;
                     };
                 };
             };
@@ -1983,6 +1985,8 @@ export interface components {
         ProjectSummary: {
             id?: number;
             slug: string;
+            /** @description The repository, as in /repos */
+            repoId?: number;
             repoFullName: string;
             defaultBranch?: string;
             buildMode: components["schemas"]["BuildMode"];
@@ -1995,6 +1999,8 @@ export interface components {
         ProjectDetail: {
             id?: number;
             slug?: string;
+            /** @description The repository, as in /repos */
+            repoId?: number;
             repoFullName?: string;
             defaultBranch?: string;
             buildMode?: components["schemas"]["BuildMode"];
