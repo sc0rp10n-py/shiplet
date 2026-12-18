@@ -210,12 +210,12 @@ func (s *Store) DeleteProject(ctx context.Context, id int64) error {
 
 // ---------------------------------------------------------------- environments
 
-const envCols = "id, project_id, name, branch, enabled, auth_user, auth_hash, live_deployment_id"
+const envCols = "id, project_id, name, branch, enabled, auth_user, auth_hash, live_deployment_id, env_sync_sha"
 
 func scanEnv(r scanner) (core.Environment, error) {
 	var e core.Environment
 	var enabled int
-	err := r.Scan(&e.ID, &e.ProjectID, &e.Name, &e.Branch, &enabled, &e.AuthUser, &e.AuthHash, &e.LiveDeploymentID)
+	err := r.Scan(&e.ID, &e.ProjectID, &e.Name, &e.Branch, &enabled, &e.AuthUser, &e.AuthHash, &e.LiveDeploymentID, &e.EnvSyncSHA)
 	e.Enabled = enabled != 0
 	return e, err
 }
@@ -262,6 +262,14 @@ func (s *Store) UpdateEnvironment(ctx context.Context, e core.Environment) error
 	return s.write(ctx, func(tx *sql.Tx) error {
 		return mustAffect(tx.ExecContext(ctx, "UPDATE environments SET branch = ?, enabled = ?, auth_user = ?, auth_hash = ? WHERE id = ?",
 			e.Branch, boolInt(e.Enabled), e.AuthUser, e.AuthHash, e.ID))
+	})
+}
+
+// SetEnvSyncSHA records the commit whose .env files were last compared with
+// the stored values of an environment.
+func (s *Store) SetEnvSyncSHA(ctx context.Context, environmentID int64, sha string) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		return mustAffect(tx.ExecContext(ctx, "UPDATE environments SET env_sync_sha = ? WHERE id = ?", sha, environmentID))
 	})
 }
 

@@ -181,7 +181,7 @@ func (e *Engine) Deploy(ctx context.Context, id int64) error {
 func (r *run) deploy(ctx context.Context) error {
 	defer r.cleanupFiles()
 	for _, step := range []func(context.Context) error{
-		r.load, r.fetch, r.syncConfig, r.reportEnvFiles, r.prepare, r.build, r.start,
+		r.load, r.fetch, r.syncConfig, r.syncEnvFiles, r.reportEnvFiles, r.prepare, r.build, r.start,
 	} {
 		if err := step(ctx); err != nil {
 			return err

@@ -86,7 +86,7 @@ var fieldClass = map[string]string{
 	"ServiceConfig.Entrypoint":        kept,
 	"ServiceConfig.Environment":       rewritten,
 	"ServiceConfig.EnvFiles":          resolved,
-	"ServiceConfig.ExtraHosts":        kept,
+	"ServiceConfig.ExtraHosts":        rewritten, // as written, plus host.docker.internal unless set or the network mode forbids it
 	"ServiceConfig.GroupAdd":          kept,
 	"ServiceConfig.Gpus":              checked,
 	"ServiceConfig.Hostname":          kept,

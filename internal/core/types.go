@@ -72,6 +72,9 @@ type Environment struct {
 	AuthHash string `json:"-"` // bcrypt
 	// LiveDeploymentID is 0 until the first successful deploy.
 	LiveDeploymentID int64 `json:"liveDeploymentId"`
+	// EnvSyncSHA is the last commit whose .env files were compared with the
+	// stored values. Empty until the first deploy that does it.
+	EnvSyncSHA string `json:"-"`
 }
 
 // Service is one container definition inside a project.

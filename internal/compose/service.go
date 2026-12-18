@@ -44,7 +44,7 @@ func (r *renderer) service(p *plan, slot core.Color) (types.ServiceConfig, error
 	out.DNSSearch = cs.DNSSearch
 	out.DomainName = cs.DomainName
 	out.Entrypoint = cs.Entrypoint
-	out.ExtraHosts = cs.ExtraHosts
+	out.ExtraHosts = withHostGateway(cs.ExtraHosts, cs.NetworkMode)
 	out.Gpus = cs.Gpus
 	out.GroupAdd = cs.GroupAdd
 	out.Hostname = cs.Hostname
@@ -436,4 +436,26 @@ func bindOptions(b *types.ServiceVolumeBind) *types.ServiceVolumeBind {
 		n.CreateHostPath = b.CreateHostPath
 	}
 	return n
+}
+
+// HostGatewayName is the name Docker Desktop gives the machine that runs
+// Docker. On Linux it does not exist unless the container asks for it, so a
+// URL written for a laptop (host.docker.internal:5432) would not resolve.
+const HostGatewayName = "host.docker.internal"
+
+// withHostGateway adds HostGatewayName, pointing at the host's address as
+// Docker sees it. It does not give a container anything it could not already
+// reach at the bridge address, and leaves out a name the repo set itself.
+// Docker refuses extra hosts for a container that shares another network
+// namespace, so those services are left alone.
+func withHostGateway(hosts types.HostsList, networkMode string) types.HostsList {
+	if networkMode != "" || hosts[HostGatewayName] != nil {
+		return hosts
+	}
+	out := make(types.HostsList, len(hosts)+1)
+	for k, v := range hosts {
+		out[k] = v
+	}
+	out[HostGatewayName] = []string{"host-gateway"}
+	return out
 }

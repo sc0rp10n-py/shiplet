@@ -128,12 +128,26 @@ registry.
 build" for those the build needs. Anything named `NEXT_PUBLIC_` or `VITE_` ends
 up in the browser, so never put a secret there.
 
-**Env files after the import.** Shiplet reads the repository's `.env` files once,
-at the import. After that the stored values are the source of truth, and a push
-never overwrites them. Each deploy from the repo compares the checkout's `.env`
-files with the stored values and writes any difference to the deploy log: names
-Shiplet has no value for, and names it holds empty that the file fills in. It
-lists names only and changes nothing.
+**Env files after the import.** Shiplet reads the repository's `.env` files at
+the import. After that the stored values are the source of truth, but a push
+that edits an env file is picked up: each deploy from the repo compares the
+files with the ones of the last deploy and stores what changed, for the
+environment being deployed (`.env`, `.env.local` and `.env.production` for
+production, `.env.development` for dev). Only changed lines count, so a value
+you edited on the Environment tab stays until the file changes that name again.
+A blank value never replaces anything, and a name removed from a file is not
+deleted. The log lists the names, never the values. Names the files have that
+Shiplet still has no value for, or holds empty, are listed too. Rollbacks, the
+redeploy after a settings change and Compose projects are skipped, because a
+Compose project reads its `env_file` entries on every deploy. Use "Edit" on the
+Environment tab to change a value by hand.
+
+**Reaching services on the server.** Every service can resolve
+`host.docker.internal` to the machine that runs Docker, the same name Docker
+Desktop gives on a laptop, so `postgres://user:pw@host.docker.internal:5432/app`
+works unchanged. A service that sets its own `host.docker.internal`, or shares
+another container's network, is left alone. Inside a container `localhost` is
+the container itself, so it never reaches a database on the server.
 
 **Env files.** When you import, Shiplet lists the `.env` files committed to the
 repo, in the root and in each service folder. A file in a service folder is
