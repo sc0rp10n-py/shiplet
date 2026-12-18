@@ -1,11 +1,12 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
-import { Eye, EyeOff, Trash2 } from "lucide-react";
+import { Eye, EyeOff, Pencil, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { DataTable, SortableHeader } from "@/components/DataTable";
 import { EnvPaste, type EnvEntry } from "@/components/EnvPaste";
 import { Button } from "@/components/ui/button";
 import { Confirm } from "@/components/ui/confirm";
+import { CheckRow, Textarea } from "@/components/ui/form";
 import { Badge, CopyButton, EmptyState, ErrorState, Notice, Panel, PanelHead, Time } from "@/components/ui/misc";
 import { api } from "@/lib/api";
 import { envPath, queryClient, varsQuery } from "@/lib/queries";
@@ -92,17 +93,20 @@ export function EnvTab() {
       cell: ({ row }) => {
         const v = row.original;
         return (
-          <Confirm
-            trigger={<Button size="icon-sm" variant="ghost" aria-label={`Remove ${v.key}`}><Trash2 aria-hidden /></Button>}
-            title={`Remove ${v.key}?`}
-            description={<>It is removed from {envLabel} on the next deploy. The app may fail to start without it.</>}
-            confirmLabel="Remove"
-            danger
-            onConfirm={() => remove.mutateAsync(v.id)}
-          />
+          <span className="flex justify-end gap-0.5">
+            <EditValue base={base} v={v} envLabel={envLabel} onSave={(entry) => save.mutateAsync({ serviceId: v.serviceId, vars: [entry] })} />
+            <Confirm
+              trigger={<Button size="icon-sm" variant="ghost" aria-label={`Remove ${v.key}`}><Trash2 aria-hidden /></Button>}
+              title={`Remove ${v.key}?`}
+              description={<>It is removed from {envLabel} on the next deploy. The app may fail to start without it.</>}
+              confirmLabel="Remove"
+              danger
+              onConfirm={() => remove.mutateAsync(v.id)}
+            />
+          </span>
         );
       },
-      meta: { className: "w-12 text-right" },
+      meta: { className: "w-24 text-right" },
     },
   ];
 
@@ -179,5 +183,46 @@ function ValueCell({ base, v }: { base: string; v: EnvVar }) {
       </Button>
       <CopyButton text={value} label="Copy" className="h-6 px-2 text-xs" />
     </span>
+  );
+}
+
+/** Change one value. The current value is read when the dialog opens, so it can be edited instead of retyped. */
+function EditValue({ base, v, envLabel, onSave }: { base: string; v: EnvVar; envLabel: string; onSave: (entry: EnvEntry) => Promise<unknown> }) {
+  const [value, setValue] = useState<string | null>(null);
+  const [build, setBuild] = useState(v.buildTime);
+  const load = useMutation({
+    mutationFn: () => api.post<{ value: string }>(`${base}/vars/${v.id}/reveal`),
+    onSuccess: (r) => setValue(r.value),
+  });
+  return (
+    <Confirm
+      trigger={<Button size="icon-sm" variant="ghost" aria-label={`Edit ${v.key}`} title="Edit value"><Pencil aria-hidden /></Button>}
+      title={`Edit ${v.key}`}
+      description={<>Replaces the value in {envLabel}. It takes effect on the next deploy.</>}
+      confirmLabel="Save"
+      canConfirm={value !== null}
+      onOpenChange={(open) => {
+        setValue(null);
+        if (open) {
+          setBuild(v.buildTime);
+          load.mutate();
+        }
+      }}
+      onConfirm={() => onSave({ key: v.key, value: value ?? "", buildTime: build })}
+    >
+      <Textarea
+        aria-label={`Value of ${v.key}`}
+        value={value ?? ""}
+        placeholder={load.isError ? "The current value could not be read." : "Loading the current value…"}
+        disabled={value === null}
+        onChange={(e) => setValue(e.target.value)}
+        className="mono min-h-24 text-xs"
+        spellCheck={false}
+        autoCapitalize="none"
+        autoComplete="off"
+      />
+      <CheckRow label="Available at build" hint="Also given to the build, so it can end up in the built files." checked={build} onChange={setBuild} />
+      <p className="text-xs text-muted-foreground">If a repository .env file changes this name in a later push, that value replaces this one.</p>
+    </Confirm>
   );
 }

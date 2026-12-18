@@ -4,13 +4,17 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/sc0rp10n-py/shiplet/internal/core"
 	"github.com/sc0rp10n-py/shiplet/internal/dotenv"
 	"github.com/sc0rp10n-py/shiplet/internal/scan"
+	"github.com/sc0rp10n-py/shiplet/internal/secrets"
+	"github.com/sc0rp10n-py/shiplet/internal/source"
 )
 
 func envSrc(path, dir, kind string, pairs ...string) scan.EnvSource {
@@ -121,5 +125,251 @@ func TestReportEnvFilesWritesToTheLog(t *testing.T) {
 		if out := run(t, mod); out != "" {
 			t.Errorf("%s: wrote %q", name, out)
 		}
+	}
+}
+
+// ---------------------------------------------------------------- sync
+
+func entry(file, scope, value string) envEntry {
+	return envEntry{file: file, scope: scope, value: value}
+}
+
+func TestEnvChanges(t *testing.T) {
+	before := map[[2]string]envEntry{
+		{"", "SAME"}:    entry(".env", "", "1"),
+		{"", "EDITED"}:  entry(".env", "", "old"),
+		{"", "BLANKED"}: entry(".env", "", "was-set"),
+		{"", "HELD"}:    entry(".env", "", "a"),
+	}
+	after := map[[2]string]envEntry{
+		{"", "SAME"}:           entry(".env", "", "1"),
+		{"", "EDITED"}:         entry(".env", "", "new"),
+		{"", "ADDED"}:          entry(".env", "", "fresh"),
+		{"", "BLANKED"}:        entry(".env", "", "  "),
+		{"", "HELD"}:           entry(".env", "", "b"),
+		{"web", "WEB_ADDED"}:   entry("apps/web/.env", "web", "w"),
+		{"", "bad key"}:        entry(".env", "", "x"),
+		{"", "WITH_NUL"}:       entry(".env", "", "a\x00b"),
+		{"", "ALREADY_STORED"}: entry(".env", "", "same-as-stored"),
+	}
+	stored := values{
+		shared: map[string]string{"HELD": "b", "ALREADY_STORED": "same-as-stored"},
+		perSvc: map[string]map[string]string{},
+	}
+	got := map[string]string{}
+	for _, c := range envChanges(before, after, stored) {
+		tag := "changed"
+		if c.isNew {
+			tag = "new"
+		}
+		got[c.key] = tag
+	}
+	want := map[string]string{"EDITED": "changed", "ADDED": "new", "WEB_ADDED": "new"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("changes = %v, want %v", got, want)
+	}
+}
+
+func TestEnvChangeLinesNamesOnly(t *testing.T) {
+	lines := strings.Join(envChangeLines([]envChange{
+		{file: ".env", key: "DATABASE_URL", value: "postgres://secret@db/app"},
+		{file: ".env", key: "NEW_ONE", value: "v", isNew: true},
+	}), "\n")
+	if lines != "  .env: DATABASE_URL (changed), NEW_ONE (new)" {
+		t.Errorf("lines = %q", lines)
+	}
+}
+
+// syncRig is a run over a real git repository and store, to follow a push.
+type syncRig struct {
+	r    *run
+	repo string
+	log  *bytes.Buffer
+}
+
+func gitIn(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-c", "user.name=Ada", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false"}, args...)...)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func writeIn(t *testing.T, dir, name, body string) {
+	t.Helper()
+	p := filepath.Join(dir, name)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func newSyncRig(t *testing.T) *syncRig {
+	t.Helper()
+	f := newConfigRun(t, "")
+	dir := t.TempDir()
+	priv, pub := filepath.Join(dir, "private.key"), filepath.Join(dir, "public.key")
+	if err := secrets.GenerateKeys(priv, pub); err != nil {
+		t.Fatal(err)
+	}
+	opener, err := secrets.LoadOpener(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := t.TempDir()
+	gitIn(t, repo, "init", "-q", "-b", "main")
+	log := &bytes.Buffer{}
+	f.r.Engine.Secrets = opener
+	f.r.Engine.Git = &source.Git{Dir: t.TempDir()}
+	f.r.remote = source.Remote{Key: "1", URL: repo, Local: true}
+	f.r.log = log
+	return &syncRig{r: f.r, repo: repo, log: log}
+}
+
+// push commits the files and runs the deploy step that follows a push.
+func (g *syncRig) push(t *testing.T, files map[string]string) {
+	t.Helper()
+	for name, body := range files {
+		writeIn(t, g.repo, name, body)
+	}
+	gitIn(t, g.repo, "add", "-A")
+	gitIn(t, g.repo, "commit", "-qm", "c")
+	ctx := context.Background()
+	c, err := g.r.Git.Fetch(ctx, g.r.remote, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.r.checkout = filepath.Join(t.TempDir(), "checkout")
+	if err := g.r.Git.Checkout(ctx, g.r.remote, c.SHA, g.r.checkout); err != nil {
+		t.Fatal(err)
+	}
+	g.r.dep = core.Deployment{ID: g.r.dep.ID + 1, Trigger: core.TriggerPush, CommitSHA: c.SHA}
+	env, err := g.r.Store.GetEnvironment(ctx, g.r.env.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.r.env = env
+	if g.r.values, err = g.r.loadValues(ctx, g.r.project.ID, g.r.env.Name, g.r.services); err != nil {
+		t.Fatal(err)
+	}
+	g.log.Reset()
+	if err := g.r.syncEnvFiles(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// set stores a value the way the dashboard does.
+func (g *syncRig) set(t *testing.T, key, value string, buildTime bool) {
+	t.Helper()
+	sealed, err := g.r.Secrets.Seal([]byte(value))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.r.Store.UpsertEnvVars(context.Background(), []core.EnvVar{{ProjectID: g.r.project.ID, Env: g.r.env.Name, Key: key, Ciphertext: sealed, BuildTime: buildTime}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (g *syncRig) stored(t *testing.T) map[string]string {
+	t.Helper()
+	vals, err := g.r.loadValues(context.Background(), g.r.project.ID, g.r.env.Name, g.r.services)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return vals.shared
+}
+
+func TestPushPicksUpChangedEnvFiles(t *testing.T) {
+	g := newSyncRig(t)
+	ctx := context.Background()
+
+	// First deploy: nothing to compare with, so the files change nothing.
+	g.push(t, map[string]string{".env": "DATABASE_URL=postgres://old@host.docker.internal/app\nKEEP=1\nNEXT_PUBLIC_API=https://a\n"})
+	if len(g.stored(t)) != 0 || g.log.Len() != 0 {
+		t.Fatalf("first deploy changed %v, logged %q", g.stored(t), g.log)
+	}
+	if env, _ := g.r.Store.GetEnvironment(ctx, g.r.env.ID); env.EnvSyncSHA != g.r.dep.CommitSHA {
+		t.Errorf("sync commit = %q, want %q", env.EnvSyncSHA, g.r.dep.CommitSHA)
+	}
+
+	// Someone sets values in the dashboard, then a push edits one file line,
+	// adds a name, blanks one and removes one.
+	g.set(t, "DATABASE_URL", "postgres://typed-in-dashboard@db/app", false)
+	g.set(t, "KEEP", "dashboard-keep", false)
+	g.set(t, "GONE", "dashboard-gone", false)
+	g.push(t, map[string]string{".env": "DATABASE_URL=postgres://new-secret@host.docker.internal/app\nKEEP=\nADDED=fresh\nNEXT_PUBLIC_NEW=https://n\n"})
+
+	got := g.stored(t)
+	want := map[string]string{
+		"DATABASE_URL":    "postgres://new-secret@host.docker.internal/app", // the file changed it
+		"KEEP":            "dashboard-keep",                                 // a blank never replaces
+		"GONE":            "dashboard-gone",                                 // removal from the file deletes nothing
+		"ADDED":           "fresh",
+		"NEXT_PUBLIC_NEW": "https://n",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("stored = %v\nwant     %v", got, want)
+	}
+	for _, line := range []string{"DATABASE_URL (changed)", "ADDED (new)"} {
+		if !strings.Contains(g.log.String(), line) {
+			t.Errorf("log lacks %q:\n%s", line, g.log)
+		}
+	}
+	if strings.Contains(g.log.String(), "new-secret") || strings.Contains(g.log.String(), "fresh") {
+		t.Errorf("a value reached the log:\n%s", g.log)
+	}
+	// The run itself sees the new values.
+	if g.r.values.shared["ADDED"] != "fresh" {
+		t.Error("the run kept the old values")
+	}
+	// New public names build at build time, an existing setting is kept.
+	vars, _ := g.r.Store.ListEnvVars(ctx, g.r.project.ID, g.r.env.Name)
+	for _, v := range vars {
+		if v.Key == "NEXT_PUBLIC_NEW" && !v.BuildTime {
+			t.Error("NEXT_PUBLIC_NEW should be available at build")
+		}
+		if v.Key == "DATABASE_URL" && v.BuildTime {
+			t.Error("DATABASE_URL gained a build-time flag")
+		}
+	}
+
+	// A push that changes no env file leaves a dashboard edit alone.
+	g.set(t, "DATABASE_URL", "postgres://edited-again@db/app", false)
+	g.push(t, map[string]string{"README.md": "hi"})
+	if g.stored(t)["DATABASE_URL"] != "postgres://edited-again@db/app" || g.log.Len() != 0 {
+		t.Errorf("a push without env changes touched values: %v %q", g.stored(t), g.log)
+	}
+}
+
+func TestPushSkipsEnvSyncForRollbacksAndSettingsRedeploys(t *testing.T) {
+	for name, mod := range map[string]func(r *run){
+		"rollback":                         func(r *run) { r.dep.RollbackOf = 3 },
+		"redeploy after a settings change": func(r *run) { r.dep.Trigger = core.TriggerConfig },
+		"compose project":                  func(r *run) { r.project.ComposeFile = "compose.yml" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := newSyncRig(t)
+			g.push(t, map[string]string{".env": "A=1\n"})
+			writeIn(t, g.repo, ".env", "A=2\n")
+			gitIn(t, g.repo, "commit", "-qam", "c2")
+			c, _ := g.r.Git.Fetch(context.Background(), g.r.remote, "main")
+			g.r.checkout = filepath.Join(t.TempDir(), "co")
+			if err := g.r.Git.Checkout(context.Background(), g.r.remote, c.SHA, g.r.checkout); err != nil {
+				t.Fatal(err)
+			}
+			g.r.dep = core.Deployment{ID: 99, Trigger: core.TriggerPush, CommitSHA: c.SHA}
+			mod(g.r)
+			if err := g.r.syncEnvFiles(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if len(g.stored(t)) != 0 {
+				t.Errorf("values were changed: %v", g.stored(t))
+			}
+		})
 	}
 }

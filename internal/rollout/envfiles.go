@@ -48,27 +48,7 @@ const maxDriftKeys = 10
 // never includes a value. Files come in load order, so a later file wins, the
 // same as when the import reads them.
 func envFileDrift(srcs []scan.EnvSource, env core.EnvName, services []core.Service, vals values) []string {
-	kind := core.EnvFileProd
-	if env == core.EnvDev {
-		kind = core.EnvFileDev
-	}
-	type entry struct {
-		file, scope, scopeName, value string
-	}
-	final := map[[2]string]entry{} // scope, key
-	for _, s := range srcs {
-		if s.Kind != kind {
-			continue
-		}
-		scope, ok := envFileScope(s.Dir, services)
-		if !ok {
-			continue // no service lives in that folder
-		}
-		for _, p := range s.Pairs {
-			final[[2]string{scope, p.Key}] = entry{file: s.Path, scope: scope, value: p.Value}
-		}
-	}
-
+	final := finalEnvValues(srcs, env, services)
 	missing, filled := map[string][]string{}, map[string][]string{}
 	for k, e := range final {
 		have, ok := vals.lookup(e.scope, k[1])
@@ -93,6 +73,35 @@ func envFileDrift(srcs []scan.EnvSource, env core.EnvName, services []core.Servi
 		}
 	}
 	return append(out, "Add or fix them on the Environment tab, then redeploy, if the app needs them.")
+}
+
+// envEntry is the value a repository gives one name for one scope.
+type envEntry struct {
+	file, scope, value string
+}
+
+// finalEnvValues is what the files that stand for env give each name, by
+// scope ("" is shared) and name. Files come in load order, so a later file
+// wins. A file in a folder no service lives in is left out.
+func finalEnvValues(srcs []scan.EnvSource, env core.EnvName, services []core.Service) map[[2]string]envEntry {
+	kind := core.EnvFileProd
+	if env == core.EnvDev {
+		kind = core.EnvFileDev
+	}
+	final := map[[2]string]envEntry{}
+	for _, s := range srcs {
+		if s.Kind != kind {
+			continue
+		}
+		scope, ok := envFileScope(s.Dir, services)
+		if !ok {
+			continue
+		}
+		for _, p := range s.Pairs {
+			final[[2]string{scope, p.Key}] = envEntry{file: s.Path, scope: scope, value: p.Value}
+		}
+	}
+	return final
 }
 
 // lookup finds a stored value the way a service would see it: its own, then
