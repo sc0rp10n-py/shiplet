@@ -128,6 +128,13 @@ registry.
 build" for those the build needs. Anything named `NEXT_PUBLIC_` or `VITE_` ends
 up in the browser, so never put a secret there.
 
+**Env files after the import.** Shiplet reads the repository's `.env` files once,
+at the import. After that the stored values are the source of truth, and a push
+never overwrites them. Each deploy from the repo compares the checkout's `.env`
+files with the stored values and writes any difference to the deploy log: names
+Shiplet has no value for, and names it holds empty that the file fills in. It
+lists names only and changes nothing.
+
 **Env files.** When you import, Shiplet lists the `.env` files committed to the
 repo, in the root and in each service folder. A file in a service folder is
 set for that service only, and a root file for every service. The name picks the
