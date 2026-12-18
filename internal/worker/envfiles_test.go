@@ -50,6 +50,12 @@ func TestSealedEnvFilesNeverHoldValues(t *testing.T) {
 	if v := by[".env"].Vars; len(v) != 2 || v[0].Key != "TOKEN" || v[0].Sealed == "" || v[1].Key != "EMPTY" || v[1].Sealed == "" {
 		t.Errorf(".env vars: %+v", v)
 	}
+	if v := by[".env"].Vars; v[0].Empty || !v[1].Empty {
+		t.Errorf("empty flags: TOKEN %v, EMPTY %v", v[0].Empty, v[1].Empty)
+	}
+	if v := by[".env.example"].Vars; v[0].Empty {
+		t.Error("example values are placeholders and are never flagged")
+	}
 	ct, err := base64.StdEncoding.DecodeString(by[".env"].Vars[0].Sealed)
 	if err != nil || !strings.HasPrefix(string(ct), "age-encryption.org/v1\n") {
 		t.Errorf("sealed value: %v %q", err, ct)

@@ -66,6 +66,9 @@ type EnvFile struct {
 type EnvFileVar struct {
 	Key    string `json:"key"`
 	Sealed string `json:"sealed,omitempty"`
+	// Empty is true when the file gives the key no value (KEY= or only blanks).
+	// Never set for example files.
+	Empty bool `json:"empty,omitempty"`
 }
 
 // ComposeScan is one Compose file of the repo.

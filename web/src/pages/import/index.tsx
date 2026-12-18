@@ -11,7 +11,7 @@ import { queryClient, reposQuery, scanQuery, stateQuery } from "@/lib/queries";
 import type { Project, ProjectCreate, Repo } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { DeployStep } from "./deploy-step";
-import { draftFromScan, slugError, validateServices, varsFromEnvFiles, type Draft, type DraftService, type ScanDraft } from "./draft";
+import { draftFromScan, emptyVars, slugError, validateServices, varsFromEnvFiles, type Draft, type DraftService, type ScanDraft } from "./draft";
 import { RepoStep } from "./repo-step";
 import { ServicesStep } from "./services-step";
 import { ValuesStep } from "./values-step";
@@ -158,6 +158,7 @@ function Wizard() {
             deploy={d.deploy}
             services={inputs}
             varCount={liveVars.length}
+            emptyProd={emptyVars(liveVars.filter((v) => v.env === "prod")).length}
             orphaned={d.vars.length - pasted.length}
             baseDomain={state.data?.baseDomain ?? "example.com"}
             serverErrors={serverErrors}

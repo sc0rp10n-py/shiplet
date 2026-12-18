@@ -30,6 +30,8 @@ export interface StagedVar {
   sealed?: string;
   /** The repository file it came from. */
   source?: string;
+  /** The file gives the key no value. Only set for values sealed by a scan. */
+  empty?: boolean;
 }
 /** What to do with a .env file of the repository. */
 export type EnvChoice = VarEnv | "skip";
@@ -124,8 +126,14 @@ export function varsFromEnvFiles(files: EnvFile[], choices: Record<string, EnvCh
     for (const v of f.vars) {
       out.set(`${choice}\u0000${service}\u0000${v.key}`, {
         service, env: choice, key: v.key, value: "", sealed: v.sealed, source: f.path, buildTime: isPublicKey(v.key),
+        ...(v.empty ? { empty: true } : {}),
       });
     }
   }
   return [...out.values()];
+}
+
+/** Values that would be saved with nothing in them: a blank line in a file, or a pasted `KEY=`. */
+export function emptyVars(vars: StagedVar[]): StagedVar[] {
+  return vars.filter((v) => (v.sealed ? v.empty === true : v.value.trim() === ""));
 }

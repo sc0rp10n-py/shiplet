@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultEnvChoice, envFileTarget, validateServices, varsFromEnvFiles, type DraftService, type EnvFile, type StagedVar } from "./draft";
+import { defaultEnvChoice, emptyVars, envFileTarget, validateServices, varsFromEnvFiles, type DraftService, type EnvFile, type StagedVar } from "./draft";
 import type { ServiceInput } from "@/lib/types";
 
 const svc = (input: Partial<ServiceInput>): DraftService => ({
@@ -72,5 +72,22 @@ describe("env files", () => {
     const vars = varsFromEnvFiles(files, { ".env": "dev", ".env.test": "prod" }, services);
     expect(vars.map((v) => `${v.env}/${v.key}`).sort()).toEqual(["dev/A", "prod/T"]);
     expect(varsFromEnvFiles(files, { ".env": "skip" }, services)).toEqual([]);
+  });
+});
+
+describe("empty values", () => {
+  const sealed = (key: string, empty?: boolean): StagedVar => ({ service: "", env: "prod", key, value: "", sealed: "x", buildTime: false, ...(empty ? { empty: true } : {}) });
+  const pasted = (key: string, value: string): StagedVar => ({ service: "", env: "prod", key, value, buildTime: false });
+
+  it("flags sealed values the file left blank and pasted values with nothing in them", () => {
+    const found = emptyVars([sealed("DATABASE_URL", true), sealed("TOKEN"), pasted("A", ""), pasted("B", "  "), pasted("C", "x")]);
+    expect(found.map((v) => v.key)).toEqual(["DATABASE_URL", "A", "B"]);
+  });
+
+  it("carries the flag from the scan and drops it when a later file gives a value", () => {
+    const f = (path: string, vars: EnvFile["vars"]): EnvFile => ({ path, dir: ".", name: path, kind: "prod", problems: [], vars });
+    const files = [f(".env", [{ key: "DATABASE_URL", sealed: "a", empty: true }, { key: "PORT", sealed: "b" }]), f(".env.local", [{ key: "DATABASE_URL", sealed: "c" }])];
+    expect(emptyVars(varsFromEnvFiles(files.slice(0, 1), {}, [])).map((v) => v.key)).toEqual(["DATABASE_URL"]);
+    expect(emptyVars(varsFromEnvFiles(files, {}, []))).toEqual([]);
   });
 });

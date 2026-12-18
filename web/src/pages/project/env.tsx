@@ -39,6 +39,9 @@ export function EnvTab() {
   const scopeName = (v: EnvVar) => (v.serviceId === 0 ? "Shared" : (project.services.find((s) => s.id === v.serviceId)?.name ?? `Service ${v.serviceId}`));
   const targets = [{ value: "0", label: "Shared by all services" }, ...project.services.map((s) => ({ value: String(s.id), label: s.name }))];
   const envLabel = env === "prod" ? "production" : "dev";
+  const emptyVars = (q.data ?? []).filter((v) => v.empty);
+  const emptyCount = emptyVars.length;
+  const emptyNames = emptyVars.slice(0, 6).map((v) => v.key).join(", ") + (emptyCount > 6 ? ` and ${emptyCount - 6} more` : "");
 
   const columns: ColumnDef<EnvVar>[] = [
     {
@@ -56,7 +59,15 @@ export function EnvTab() {
       id: "value",
       header: "Value",
       enableSorting: false,
-      cell: () => <span className="mono text-xs text-muted-foreground" title="Stored encrypted. It cannot be read back.">••••••••</span>,
+      accessorFn: (v) => (v.empty ? "empty" : "set"),
+      cell: ({ row }) =>
+        row.original.empty ? (
+          <span title="The stored value is empty. Most apps read this as not set."><Badge tone="warn">Empty</Badge></span>
+        ) : (
+          <span className="mono text-xs text-muted-foreground" title="Has a value. It is stored encrypted and cannot be read back.">
+            ••••••••<span className="sr-only"> has a value</span>
+          </span>
+        ),
     },
     {
       id: "flags",
@@ -99,7 +110,7 @@ export function EnvTab() {
   return (
     <div className="flex flex-col gap-4">
       <Notice tone="info">
-        These values are for {envLabel} only. They are stored encrypted, shown here by name only, and take effect on the next deploy.
+        These values are for {envLabel} only. They are stored encrypted and take effect on the next deploy. They can not be read back, so the list shows each name and whether it has a value or is empty.
       </Notice>
       <Panel>
         <PanelHead title={`Add or replace values in ${envLabel}`} />
@@ -110,8 +121,13 @@ export function EnvTab() {
 
       <section aria-labelledby="current-values" className="flex flex-col gap-2">
         <h2 id="current-values" className="text-sm font-semibold">
-          Current values {q.data && <span className="ml-1 font-normal text-muted-foreground">{q.data.length} set</span>}
+          Current values {q.data && <span className="ml-1 font-normal text-muted-foreground">{q.data.length - emptyCount} set{emptyCount > 0 && `, ${emptyCount} empty`}</span>}
         </h2>
+        {emptyCount > 0 && (
+          <Notice tone="warn">
+            {emptyCount} {emptyCount === 1 ? "value is" : "values are"} empty: {emptyNames}. Most apps read an empty value as not set. Paste the real values above, then redeploy.
+          </Notice>
+        )}
         {q.isError ? (
           <ErrorState error={q.error} onRetry={() => void q.refetch()} />
         ) : (

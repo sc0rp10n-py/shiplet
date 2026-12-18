@@ -12,6 +12,8 @@ interface Props {
   deploy: boolean;
   services: ServiceInput[];
   varCount: number;
+  /** Production values that are empty. */
+  emptyProd: number;
   orphaned: number;
   baseDomain: string;
   serverErrors: Record<string, string>;
@@ -53,6 +55,11 @@ export function DeployStep(p: Props) {
           <CheckRow label="Deploy production right after creating" checked={p.deploy} onChange={(v) => p.onChange({ deploy: v })} />
         ) : (
           <Notice tone="info">Nothing deploys until you commit the workflow file and it runs. The project page shows the file and a link to commit it.</Notice>
+        )}
+        {p.emptyProd > 0 && p.buildMode === "server" && p.deploy && (
+          <Notice tone="warn" title={`${p.emptyProd} production ${p.emptyProd === 1 ? "value is" : "values are"} empty`}>
+            An app that needs one of them may fail on its first deploy. Go back to Values to fill them in, or turn off the deploy and add them after the import.
+          </Notice>
         )}
         {p.orphaned > 0 && (
           <Notice tone="warn">{p.orphaned} saved {p.orphaned === 1 ? "value belongs" : "values belong"} to a service that no longer exists and will be skipped.</Notice>

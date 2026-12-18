@@ -1821,6 +1821,8 @@ export interface components {
                 key: string;
                 /** @description The value encrypted for this server, base64. Send it back as `sealed` in `vars` of POST /projects. Absent for example files */
                 sealed?: string;
+                /** @description The file gives this key no value. Absent for example files */
+                empty?: boolean;
             }[];
             /** @description Lines that could not be read. Never holds a value */
             problems: string[];
@@ -1876,6 +1878,8 @@ export interface components {
             buildTime: boolean;
             /** @description Ends up in the browser (NEXT_PUBLIC_ */
             public: boolean;
+            /** @description The stored value is the empty string. Values can not be read back, so this is all the API says about one */
+            empty: boolean;
             /** Format: date-time */
             updatedAt: string;
         };
