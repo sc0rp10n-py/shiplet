@@ -234,7 +234,7 @@ function seedProjects(st: Store) {
 
   // Env var names (never values).
   const mk = (slug: string, env: EnvName, list: [number, string, boolean, boolean][]) =>
-    st.vars.set(`${slug}/${env}`, list.map(([serviceId, key, buildTime, pub], i) => ({ id: 100 + st.vars.size * 20 + i, serviceId, key, buildTime, public: pub, updatedAt: ago(60 * 24 * (i + 1)) })));
+    st.vars.set(`${slug}/${env}`, list.map(([serviceId, key, buildTime, pub], i) => ({ id: 100 + st.vars.size * 20 + i, serviceId, key, buildTime, public: pub, empty: slug === "storefront" && env === "prod" && key === "STRIPE_SECRET_KEY", updatedAt: ago(60 * 24 * (i + 1)) })));
   mk("storefront", "prod", [
     [0, "DATABASE_URL", false, false], [0, "SESSION_SECRET", false, false], [sf.services[0]!.id, "NEXT_PUBLIC_API_URL", true, true],
     [sf.services[0]!.id, "STRIPE_SECRET_KEY", false, false], [sf.services[1]!.id, "REDIS_URL", false, false],
@@ -346,9 +346,9 @@ type EnvFileKind = "prod" | "dev" | "test" | "example";
 
 export function scanFor(repoId: number): ScanResult | { error: string } {
   const svc = (name: string, type: Service["type"], framework: Service["framework"], extra: Partial<Service> = {}) => ({ name, type, framework, root: ".", context: ".", ...extra });
-  const envFile = (path: string, kind: EnvFileKind, keys: string[], sealed = true) => {
+  const envFile = (path: string, kind: EnvFileKind, keys: string[], sealed = true, empties: string[] = []) => {
     const i = path.lastIndexOf("/");
-    return { path, dir: i < 0 ? "." : path.slice(0, i), name: path.slice(i + 1), kind, problems: [] as string[], vars: keys.map((key) => (sealed ? { key, sealed: "YWdlLWVuY3J5cHRpb24ub3JnL3YxCm1vY2s=" } : { key })) };
+    return { path, dir: i < 0 ? "." : path.slice(0, i), name: path.slice(i + 1), kind, problems: [] as string[], vars: keys.map((key) => (sealed ? { key, sealed: "YWdlLWVuY3J5cHRpb24ub3JnL3YxCm1vY2s=", ...(empties.includes(key) ? { empty: true } : {}) } : { key })) };
   };
   switch (repoId) {
     case 7:
@@ -362,7 +362,7 @@ export function scanFor(repoId: number): ScanResult | { error: string } {
           { service: svc("sync", "worker", "python", { root: "scripts", startCommand: "python sync.py" }), notes: ["No web server found. Added as a worker, change it if this is a job."] },
         ],
         envFiles: [
-          envFile(".env", "prod", ["DATABASE_URL", "SECRET_KEY"]),
+          envFile(".env", "prod", ["DATABASE_URL", "SECRET_KEY"], true, ["DATABASE_URL"]),
           envFile(".env.local", "prod", ["SECRET_KEY"]),
           envFile(".env.development", "dev", ["DATABASE_URL", "DEBUG"]),
           envFile(".env.example", "example", ["DATABASE_URL", "SECRET_KEY", "DEBUG"], false),

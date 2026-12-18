@@ -363,7 +363,7 @@ export function mockApi(): Plugin {
     for (const env of ["prod", "dev"] as const) {
       const vars: EnvVar[] = (b.vars ?? []).filter((v) => (v.env ?? "prod") === env).map((v) => ({
         id: st.nextId.var++, serviceId: p.services.find((s) => s.name === v.service)?.id ?? 0, key: v.key,
-        buildTime: v.buildTime ?? /^(NEXT_PUBLIC_|VITE_)/.test(v.key), public: /^(NEXT_PUBLIC_|VITE_)/.test(v.key), updatedAt: new Date().toISOString(),
+        buildTime: v.buildTime ?? /^(NEXT_PUBLIC_|VITE_)/.test(v.key), public: /^(NEXT_PUBLIC_|VITE_)/.test(v.key), empty: v.value === "", updatedAt: new Date().toISOString(),
       }));
       st.vars.set(`${p.slug}/${env}`, vars);
     }
@@ -457,9 +457,9 @@ export function mockApi(): Plugin {
     const key = `${m[1]}/${m[2]}`;
     const list = st.vars.get(key) ?? [];
     const serviceId = Number(body.serviceId ?? 0);
-    for (const v of (body.vars as { key: string; buildTime?: boolean }[] | undefined) ?? []) {
+    for (const v of (body.vars as { key: string; value?: string; buildTime?: boolean }[] | undefined) ?? []) {
       const pub = /^(NEXT_PUBLIC_|VITE_)/.test(v.key);
-      const row: EnvVar = { id: st.nextId.var++, serviceId, key: v.key, buildTime: v.buildTime ?? pub, public: pub, updatedAt: new Date().toISOString() };
+      const row: EnvVar = { id: st.nextId.var++, serviceId, key: v.key, buildTime: v.buildTime ?? pub, public: pub, empty: (v.value ?? "x") === "", updatedAt: new Date().toISOString() };
       const i = list.findIndex((x) => x.serviceId === serviceId && x.key === v.key);
       if (i >= 0) list[i] = { ...row, id: list[i]!.id };
       else list.push(row);

@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/form";
 import { Badge, Notice, Panel, PanelHead } from "@/components/ui/misc";
 import { isPublicKey, maskValue } from "@/lib/dotenv";
-import { defaultEnvChoice, envFileTarget, type EnvChoice, type EnvFile, type StagedVar, type VarEnv } from "./draft";
+import { defaultEnvChoice, emptyVars, envFileTarget, varsFromEnvFiles, type EnvChoice, type EnvFile, type StagedVar, type VarEnv } from "./draft";
 
 const ENV_LABEL: Record<VarEnv, string> = { prod: "Production", dev: "Dev" };
 const KIND_LABEL: Record<EnvFile["kind"], string> = { prod: "Production file", dev: "Dev file", test: "Test file", example: "Example file" };
@@ -40,11 +40,14 @@ export function ValuesStep({
     onChange([...vars.filter((v) => !replaced.has(id(v))), ...incoming]);
   };
   const importable = envFiles.filter((f) => f.vars.length > 0 || f.problems.length > 0);
+  // What would be saved: files first, so a pasted value replaces one from a file.
+  const empty = emptyVars([...varsFromEnvFiles(envFiles, choices, services), ...vars]);
   return (
     <div className="flex flex-col gap-4">
       <Notice tone="info">
         Values are encrypted on the server and can not be read back. You can skip this and add values after the import. Anything you paste below goes to the environment you pick, production by default.
       </Notice>
+      {empty.length > 0 && <EmptyWarning empty={empty} />}
 
       {importable.length > 0 && (
         <Panel>
@@ -75,6 +78,7 @@ export function ValuesStep({
               <li key={id(v)} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3.5 py-1.5 text-[13px]">
                 <span className="font-mono min-w-0 flex-1 basis-40 truncate font-medium">{v.key}</span>
                 <span className="font-mono text-xs text-muted-foreground">{maskValue(v.value)}</span>
+                {v.value.trim() === "" && <Badge tone="warn">Empty</Badge>}
                 <span className="w-24 text-muted-foreground">{v.service || "Shared"}</span>
                 <Badge tone={v.env === "prod" ? "neutral" : "info"}>{ENV_LABEL[v.env]}</Badge>
                 {v.buildTime && <Badge>Available at build</Badge>}
@@ -95,6 +99,7 @@ function EnvFileRow({ file, services, choice, onChoice }: { file: EnvFile; servi
   const target = envFileTarget(file, services);
   const where = file.dir === "." ? "Shared by all services" : target.found ? `Service ${target.service}` : "No service lives in this folder, so the values would be shared";
   const hasPublic = file.vars.some((v) => isPublicKey(v.key));
+  const emptyKeys = file.kind === "example" ? [] : file.vars.filter((v) => v.empty).map((v) => v.key);
   const selectId = `env-file-${file.path}`;
   return (
     <li className="flex flex-col gap-1 px-3.5 py-2.5 text-[13px]">
@@ -115,6 +120,11 @@ function EnvFileRow({ file, services, choice, onChoice }: { file: EnvFile; servi
         {file.kind === "example" && " An example file has names only, so values would be empty."}
         {choice !== "skip" && hasPublic && " Some names are built into the page and visible to visitors."}
       </p>
+      {choice !== "skip" && emptyKeys.length > 0 && (
+        <p className="text-xs text-warn">
+          {emptyKeys.length} {emptyKeys.length === 1 ? "value is" : "values are"} empty in this file: {listKeys(emptyKeys)}.
+        </p>
+      )}
       {file.problems.length > 0 && (
         <p className="text-xs text-warn">
           {file.problems.slice(0, 3).join(". ")}
@@ -122,5 +132,25 @@ function EnvFileRow({ file, services, choice, onChoice }: { file: EnvFile; servi
         </p>
       )}
     </li>
+  );
+}
+
+const listKeys = (keys: string[], max = 6) => keys.slice(0, max).join(", ") + (keys.length > max ? ` and ${keys.length - max} more` : "");
+
+/** Empty values are saved as they are, and most apps treat them as not set. */
+function EmptyWarning({ empty }: { empty: StagedVar[] }) {
+  const byEnv = (env: VarEnv) => [...new Set(empty.filter((v) => v.env === env).map((v) => v.key))];
+  const groups = (["prod", "dev"] as const).map((env) => ({ env, keys: byEnv(env) })).filter((g) => g.keys.length > 0);
+  return (
+    <Notice tone="warn" title={`${empty.length} ${empty.length === 1 ? "value is" : "values are"} empty`}>
+      <p>An empty value is saved as it is, and most apps read it as not set. Fill them in below or after the import, or remove the blank lines from the file.</p>
+      <ul className="mt-1 list-disc pl-4">
+        {groups.map((g) => (
+          <li key={g.env}>
+            <span className="font-medium">{ENV_LABEL[g.env]}:</span> <span className="font-mono">{listKeys(g.keys)}</span>
+          </li>
+        ))}
+      </ul>
+    </Notice>
   );
 }

@@ -201,7 +201,10 @@ type varView struct {
 	Key       string `json:"key"`
 	BuildTime bool   `json:"buildTime"`
 	Public    bool   `json:"public"`
-	UpdatedAt any    `json:"updatedAt"`
+	// Empty is true when the stored value is the empty string. Values cannot
+	// be read back, so this is the one thing the dashboard can tell about them.
+	Empty     bool `json:"empty"`
+	UpdatedAt any  `json:"updatedAt"`
 }
 
 func (a *API) varList(ctx context.Context, p core.Project, env core.EnvName) ([]varView, error) {
@@ -209,12 +212,28 @@ func (a *API) varList(ctx context.Context, p core.Project, env core.EnvName) ([]
 	if err != nil {
 		return nil, err
 	}
+	emptyLen := a.emptySealedLen()
 	out := make([]varView, 0, len(vars))
 	for _, v := range vars {
 		out = append(out, varView{ID: v.ID, ServiceID: v.ServiceID, Key: v.Key, BuildTime: v.BuildTime,
-			Public: isPublicKey(v.Key), UpdatedAt: v.UpdatedAt})
+			Public: isPublicKey(v.Key), Empty: emptyLen > 0 && len(v.Ciphertext) == emptyLen, UpdatedAt: v.UpdatedAt})
 	}
 	return out, nil
+}
+
+// emptySealedLen is the size of a sealed empty value, or 0 when it cannot be
+// told. The web process can seal but never open values. An age file of an empty
+// plaintext has a fixed size for one key, and any longer value is larger, so
+// the size alone says whether a value is empty without revealing anything else.
+func (a *API) emptySealedLen() int {
+	if a.o.Sealer == nil {
+		return 0
+	}
+	ct, err := a.o.Sealer.Seal(nil)
+	if err != nil {
+		return 0
+	}
+	return len(ct)
 }
 
 func (a *API) listVars(w http.ResponseWriter, r *http.Request) {

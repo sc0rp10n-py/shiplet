@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"io/fs"
+	"strings"
 
 	"github.com/sc0rp10n-py/shiplet/internal/core"
 	"github.com/sc0rp10n-py/shiplet/internal/scan"
@@ -30,6 +31,7 @@ func sealedEnvFiles(fsys fs.FS, seal core.Sealer) ([]core.EnvFile, error) {
 					return nil, errors.New("seal env file values")
 				}
 				v.Sealed = base64.StdEncoding.EncodeToString(ct)
+				v.Empty = strings.TrimSpace(p.Value) == ""
 			}
 			f.Vars = append(f.Vars, v)
 		}

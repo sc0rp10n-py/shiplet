@@ -397,6 +397,7 @@ components:
             properties:
               key: { type: string }
               sealed: { type: string, description: "The value encrypted for this server, base64. Send it back as `sealed` in `vars` of POST /projects. Absent for example files" }
+              empty: { type: boolean, description: "The file gives this key no value. Absent for example files" }
         problems: { type: array, items: { type: string }, description: "Lines that could not be read. Never holds a value" }
     Proposal:
       type: object
@@ -432,13 +433,14 @@ components:
         projectId: { type: integer }
     EnvVar:
       type: object
-      required: [id, serviceId, key, buildTime, public, updatedAt]
+      required: [id, serviceId, key, buildTime, public, empty, updatedAt]
       properties:
         id: { type: integer }
         serviceId: { type: integer }
         key: { type: string }
         buildTime: { type: boolean }
         public: { type: boolean, description: Ends up in the browser (NEXT_PUBLIC_, VITE_) }
+        empty: { type: boolean, description: "The stored value is the empty string. Values can not be read back, so this is all the API says about one" }
         updatedAt: { type: string, format: date-time }
     EnvVarInput:
       type: object
