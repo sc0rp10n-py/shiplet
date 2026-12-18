@@ -30,6 +30,7 @@ type fakeWorker struct {
 	status       worker.Status
 	statusErr    error
 	logs         func(ctx context.Context, envID, svcID int64) (io.ReadCloser, error)
+	open         func(varID int64) (string, error)
 }
 
 func (f *fakeWorker) Wake(context.Context) {
@@ -43,6 +44,13 @@ func (f *fakeWorker) Cancel(_ context.Context, id int64) (bool, error) {
 	defer f.mu.Unlock()
 	f.cancels = append(f.cancels, id)
 	return f.cancelResult[id], nil
+}
+
+func (f *fakeWorker) OpenValue(_ context.Context, id int64) (string, error) {
+	if f.open == nil {
+		return "", io.ErrClosedPipe
+	}
+	return f.open(id)
 }
 
 func (f *fakeWorker) Status(context.Context) (worker.Status, error) { return f.status, f.statusErr }

@@ -196,7 +196,7 @@ paths:
       responses: { "200": { content: { application/json: { schema: { $ref: "#/components/schemas/Environment" } } } } }
   /projects/{slug}/envs/{env}/vars:
     get:
-      summary: Keys only. Values can never be read back.
+      summary: Keys only. A value is shown on request through the reveal endpoint.
       responses: { "200": { content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/EnvVar" } } } } } }
     put:
       summary: |
@@ -213,6 +213,14 @@ paths:
                 vars: { type: array, items: { $ref: "#/components/schemas/EnvVarInput" } }
       responses: { "200": { content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/EnvVar" } } } } } }
   /projects/{slug}/envs/{env}/vars/{id}: { delete: { responses: { "204": {} } } }
+  /projects/{slug}/envs/{env}/vars/{id}/reveal:
+    post:
+      summary: Show one stored value. Anyone who may edit the value may see it. The request is logged without the value.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { type: object, required: [value], properties: { value: { type: string } } }
   /projects/{slug}/envs/{env}/routes:
     post:
       summary: Add a route. Applied right away when the service is live.
@@ -440,7 +448,7 @@ components:
         key: { type: string }
         buildTime: { type: boolean }
         public: { type: boolean, description: Ends up in the browser (NEXT_PUBLIC_, VITE_) }
-        empty: { type: boolean, description: "The stored value is the empty string. Values can not be read back, so this is all the API says about one" }
+        empty: { type: boolean, description: "The stored value is the empty string. The list never carries a value, only this flag" }
         updatedAt: { type: string, format: date-time }
     EnvVarInput:
       type: object

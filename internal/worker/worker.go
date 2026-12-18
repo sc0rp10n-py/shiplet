@@ -246,6 +246,7 @@ func (w *Worker) routes() http.Handler {
 		}
 		rw.WriteHeader(http.StatusNoContent)
 	})
+	mux.HandleFunc("GET /vars/{id}/value", w.openValue)
 	mux.HandleFunc("GET /status", func(rw http.ResponseWriter, req *http.Request) {
 		var s Status
 		if w.Status != nil {
@@ -262,6 +263,26 @@ func (w *Worker) routes() http.Handler {
 	}
 	mux.HandleFunc("GET /envs/{env}/services/{service}/logs", w.logs)
 	return mux
+}
+
+// openValue decrypts one stored value. Only this process holds the private
+// key. The API decides who may ask, and records that it did.
+func (w *Worker) openValue(rw http.ResponseWriter, req *http.Request) {
+	id, _ := strconv.ParseInt(req.PathValue("id"), 10, 64)
+	v, err := w.Store.GetEnvVar(req.Context(), id)
+	if err != nil {
+		http.Error(rw, "unknown value", http.StatusNotFound)
+		return
+	}
+	plain, err := w.Engine.Secrets.Open(v.Ciphertext)
+	if err != nil {
+		w.Log.Warn("open value", "id", id, "err", err)
+		http.Error(rw, "cannot decrypt: was the server's key replaced?", http.StatusInternalServerError)
+		return
+	}
+	rw.Header().Set("Content-Type", "application/json")
+	rw.Header().Set("Cache-Control", "no-store")
+	json.NewEncoder(rw).Encode(map[string]string{"value": string(plain)})
 }
 
 func (w *Worker) logs(rw http.ResponseWriter, req *http.Request) {

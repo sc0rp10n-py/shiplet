@@ -87,7 +87,7 @@ export function EnvPaste({
           <Button size="sm" variant="outline" onClick={() => file.current?.click()} disabled={disabled}>
             <Upload aria-hidden /> Upload a file
           </Button>
-          <span className="text-xs text-muted-foreground">Values are sent to your server and can not be read back.</span>
+          <span className="text-xs text-muted-foreground">Values are sent to your server and stored encrypted. Show one from the list below.</span>
         </div>
       </div>
 

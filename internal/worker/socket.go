@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -83,6 +84,26 @@ func (c *Client) Status(ctx context.Context) (Status, error) {
 		return s, errors.New("worker: " + resp.Status)
 	}
 	return s, json.NewDecoder(resp.Body).Decode(&s)
+}
+
+// OpenValue decrypts one stored environment value.
+func (c *Client) OpenValue(ctx context.Context, varID int64) (string, error) {
+	resp, err := c.do(ctx, http.MethodGet, "/vars/"+strconv.FormatInt(varID, 10)+"/value")
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return "", errors.New("worker: " + strings.TrimSpace(string(msg)))
+	}
+	var out struct {
+		Value string `json:"value"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return "", err
+	}
+	return out.Value, nil
 }
 
 // Logs follows the live container of a service until ctx ends.
