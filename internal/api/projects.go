@@ -461,10 +461,14 @@ func (a *API) patchProject(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		BuildMode *string `json:"buildMode"`
+		// ComposeFile switches where the services come from: a repo-relative
+		// Compose file, or "" for the services Shiplet keeps itself.
+		ComposeFile *string `json:"composeFile"`
 	}
 	if !decode(w, r, &in, true) {
 		return
 	}
+	changed := false
 	if in.BuildMode != nil {
 		mode, ok := parseBuildMode(*in.BuildMode)
 		if !ok {
@@ -473,14 +477,31 @@ func (a *API) patchProject(w http.ResponseWriter, r *http.Request) {
 		}
 		if mode != p.BuildMode {
 			p.BuildMode = mode
-			if err := a.o.Store.UpdateProject(r.Context(), p); err != nil {
-				a.storeError(w, r, err)
+			changed = true
+		}
+	}
+	if in.ComposeFile != nil {
+		file := strings.TrimSpace(*in.ComposeFile)
+		if file != "" {
+			if err := core.ValidRepoPath(file); err != nil {
+				writeFields(w, http.StatusUnprocessableEntity, "invalid input", fieldErrors{"composeFile": err.Error()})
 				return
 			}
-			if err := a.touchProject(r.Context(), p.ID); err != nil {
-				a.serverError(w, r, err)
-				return
-			}
+		}
+		if file != p.ComposeFile {
+			p.ComposeFile = file
+			changed = true
+		}
+	}
+	if changed {
+		// Nothing runs differently until the next deploy, which reads these.
+		if err := a.o.Store.UpdateProject(r.Context(), p); err != nil {
+			a.storeError(w, r, err)
+			return
+		}
+		if err := a.touchProject(r.Context(), p.ID); err != nil {
+			a.serverError(w, r, err)
+			return
 		}
 	}
 	a.writeProject(w, r, http.StatusOK, p)

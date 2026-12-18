@@ -154,7 +154,11 @@ paths:
       requestBody:
         content:
           application/json:
-            schema: { type: object, properties: { buildMode: { $ref: "#/components/schemas/BuildMode" } } }
+            schema:
+              type: object
+              properties:
+                buildMode: { $ref: "#/components/schemas/BuildMode" }
+                composeFile: { type: string, description: 'Where the services come from: a repo-relative Compose file, or "" for the services Shiplet keeps. Takes effect at the next deploy.' }
       responses:
         "200": { content: { application/json: { schema: { $ref: "#/components/schemas/ProjectDetail" } } } }
     delete:
@@ -507,6 +511,7 @@ components:
       properties: &project
         id: { type: integer }
         slug: { type: string }
+        repoId: { type: integer, description: The repository, as in /repos }
         repoFullName: { type: string }
         defaultBranch: { type: string }
         buildMode: { $ref: "#/components/schemas/BuildMode" }
