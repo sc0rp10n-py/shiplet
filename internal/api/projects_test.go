@@ -474,3 +474,50 @@ func TestCreateProjectRejectsBadVars(t *testing.T) {
 		}
 	}
 }
+
+func TestPatchProjectComposeFile(t *testing.T) {
+	e := newEnv(t)
+	v := e.project("cf", false, webSvc("web"))
+	e.goLive(v.Envs[0].ID)
+	pending := func() bool {
+		var p projectView
+		e.ok(200, "GET", "/api/projects/cf", nil, &p)
+		return p.Envs[0].PendingChanges
+	}
+	if pending() {
+		t.Fatal("pending right after going live")
+	}
+
+	// Saving the value it already has changes nothing.
+	e.ok(200, "PATCH", "/api/projects/cf", map[string]any{"composeFile": ""}, nil)
+	if pending() {
+		t.Fatal("an unchanged source is not a pending change")
+	}
+
+	var p projectView
+	e.ok(200, "PATCH", "/api/projects/cf", map[string]any{"composeFile": " deploy/compose.yaml "}, &p)
+	if p.ComposeFile != "deploy/compose.yaml" || !pending() {
+		t.Fatalf("compose file %q, pending %v", p.ComposeFile, pending())
+	}
+	e.ok(200, "GET", "/api/projects/cf", nil, &p)
+	if p.ComposeFile != "deploy/compose.yaml" {
+		t.Fatalf("not saved: %q", p.ComposeFile)
+	}
+
+	// An absent field leaves it alone, and "" goes back to the services Shiplet keeps.
+	e.ok(200, "PATCH", "/api/projects/cf", map[string]any{}, &p)
+	if p.ComposeFile != "deploy/compose.yaml" {
+		t.Fatalf("an empty patch changed it: %q", p.ComposeFile)
+	}
+	e.ok(200, "PATCH", "/api/projects/cf", map[string]any{"composeFile": ""}, &p)
+	if p.ComposeFile != "" {
+		t.Fatalf("not cleared: %q", p.ComposeFile)
+	}
+
+	for _, bad := range []string{"../compose.yaml", "/etc/compose.yaml", `a\b.yaml`} {
+		eb := e.fail(http.StatusUnprocessableEntity, "PATCH", "/api/projects/cf", map[string]any{"composeFile": bad})
+		if eb.Fields["composeFile"] == "" {
+			t.Errorf("%q accepted: %+v", bad, eb)
+		}
+	}
+}

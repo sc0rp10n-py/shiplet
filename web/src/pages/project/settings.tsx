@@ -11,12 +11,14 @@ import { toast } from "@/lib/toast";
 import type { BuildMode, EnvName, Environment } from "@/lib/types";
 import { isAdmin, useMe } from "@/lib/access";
 import { useProject } from "./context";
+import { ServicesSource } from "./services-source";
 
 export function SettingsTab() {
   const admin = isAdmin(useMe());
   return (
     <div className="flex flex-col gap-6">
       <BuildSettings />
+      <ServicesSource />
       <Environments />
       {admin && <DangerZone />}
     </div>
