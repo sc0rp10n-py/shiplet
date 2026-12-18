@@ -45,7 +45,7 @@ export function ValuesStep({
   return (
     <div className="flex flex-col gap-4">
       <Notice tone="info">
-        Values are encrypted on the server and can not be read back. You can skip this and add values after the import. Anything you paste below goes to the environment you pick, production by default.
+        Values are encrypted on the server. After the import you can show one on the project's Environment tab. You can skip this and add values after the import. Anything you paste below goes to the environment you pick, production by default.
       </Notice>
       {empty.length > 0 && <EmptyWarning empty={empty} />}
 

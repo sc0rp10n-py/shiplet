@@ -1,11 +1,12 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
-import { Trash2 } from "lucide-react";
+import { Eye, EyeOff, Trash2 } from "lucide-react";
+import { useEffect, useState } from "react";
 import { DataTable, SortableHeader } from "@/components/DataTable";
 import { EnvPaste, type EnvEntry } from "@/components/EnvPaste";
 import { Button } from "@/components/ui/button";
 import { Confirm } from "@/components/ui/confirm";
-import { Badge, EmptyState, ErrorState, Notice, Panel, PanelHead, Time } from "@/components/ui/misc";
+import { Badge, CopyButton, EmptyState, ErrorState, Notice, Panel, PanelHead, Time } from "@/components/ui/misc";
 import { api } from "@/lib/api";
 import { envPath, queryClient, varsQuery } from "@/lib/queries";
 import { toast } from "@/lib/toast";
@@ -64,9 +65,7 @@ export function EnvTab() {
         row.original.empty ? (
           <span title="The stored value is empty. Most apps read this as not set."><Badge tone="warn">Empty</Badge></span>
         ) : (
-          <span className="mono text-xs text-muted-foreground" title="Has a value. It is stored encrypted and cannot be read back.">
-            ••••••••<span className="sr-only"> has a value</span>
-          </span>
+          <ValueCell key={`${row.original.id}-${row.original.updatedAt}`} base={base} v={row.original} />
         ),
     },
     {
@@ -110,7 +109,7 @@ export function EnvTab() {
   return (
     <div className="flex flex-col gap-4">
       <Notice tone="info">
-        These values are for {envLabel} only. They are stored encrypted and take effect on the next deploy. They can not be read back, so the list shows each name and whether it has a value or is empty.
+        These values are for {envLabel} only. They are stored encrypted and take effect on the next deploy. Values stay hidden until you choose to show one.
       </Notice>
       <Panel>
         <PanelHead title={`Add or replace values in ${envLabel}`} />
@@ -143,5 +142,42 @@ export function EnvTab() {
         )}
       </section>
     </div>
+  );
+}
+
+/** How long a shown value stays on screen. */
+const SHOW_MS = 30_000;
+
+/** A value is hidden until asked for, shown for a short while, and never kept in the page's data. */
+function ValueCell({ base, v }: { base: string; v: EnvVar }) {
+  const [value, setValue] = useState<string | null>(null);
+  const reveal = useMutation({
+    mutationFn: () => api.post<{ value: string }>(`${base}/vars/${v.id}/reveal`),
+    onSuccess: (r) => setValue(r.value),
+  });
+  useEffect(() => {
+    if (value === null) return;
+    const t = setTimeout(() => setValue(null), SHOW_MS);
+    return () => clearTimeout(t);
+  }, [value]);
+
+  if (value === null) {
+    return (
+      <span className="flex items-center gap-1.5">
+        <span className="mono text-xs text-muted-foreground">••••••••<span className="sr-only"> has a value</span></span>
+        <Button size="icon-xs" variant="ghost" aria-label={`Show the value of ${v.key}`} title="Show value" disabled={reveal.isPending} onClick={() => reveal.mutate()}>
+          <Eye aria-hidden />
+        </Button>
+      </span>
+    );
+  }
+  return (
+    <span className="flex items-start gap-1.5">
+      <span className="mono min-w-0 max-w-md whitespace-pre-wrap break-all text-xs" data-testid="revealed-value">{value}</span>
+      <Button size="icon-xs" variant="ghost" aria-label={`Hide the value of ${v.key}`} title="Hide value" onClick={() => setValue(null)}>
+        <EyeOff aria-hidden />
+      </Button>
+      <CopyButton text={value} label="Copy" className="h-6 px-2 text-xs" />
+    </span>
   );
 }

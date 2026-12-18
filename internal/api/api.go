@@ -27,6 +27,8 @@ type Worker interface {
 	Wake(ctx context.Context)
 	Cancel(ctx context.Context, deploymentID int64) (bool, error)
 	Status(ctx context.Context) (worker.Status, error)
+	// OpenValue decrypts one stored environment value.
+	OpenValue(ctx context.Context, varID int64) (string, error)
 	Logs(ctx context.Context, environmentID, serviceID int64) (io.ReadCloser, error)
 }
 
@@ -146,6 +148,7 @@ func (a *API) Routes(mux *http.ServeMux, protect func(http.Handler) http.Handler
 	h("GET /api/projects/{slug}/envs/{env}/vars", permProject, a.listVars)
 	h("PUT /api/projects/{slug}/envs/{env}/vars", permProject, a.putVars)
 	h("DELETE /api/projects/{slug}/envs/{env}/vars/{id}", permProject, a.deleteVar)
+	h("POST /api/projects/{slug}/envs/{env}/vars/{id}/reveal", permProject, a.revealVar)
 	h("POST /api/projects/{slug}/envs/{env}/routes", permProject, a.createRoute)
 	h("DELETE /api/projects/{slug}/envs/{env}/routes/{id}", permProject, a.deleteRoute)
 	h("GET /api/dns-check", permAny, a.dnsCheck)

@@ -616,6 +616,20 @@ func (s *Store) DeleteEnvVar(ctx context.Context, projectID int64, env core.EnvN
 	})
 }
 
+// GetEnvVar returns one value with its ciphertext, or ErrNotFound.
+func (s *Store) GetEnvVar(ctx context.Context, id int64) (core.EnvVar, error) {
+	var v core.EnvVar
+	var build int
+	var updated int64
+	err := s.db.QueryRowContext(ctx, `SELECT id, project_id, env, service_id, key, ciphertext, build_time, updated_at
+		FROM env_vars WHERE id = ?`, id).Scan(&v.ID, &v.ProjectID, &v.Env, &v.ServiceID, &v.Key, &v.Ciphertext, &build, &updated)
+	if err != nil {
+		return core.EnvVar{}, fmt.Errorf("get env var %d: %w", id, mapErr(err))
+	}
+	v.BuildTime, v.UpdatedAt = build != 0, fromMS(updated)
+	return v, nil
+}
+
 // ListEnvVars returns all values of a project for one environment, shared and
 // per service, with their ciphertext.
 func (s *Store) ListEnvVars(ctx context.Context, projectID int64, env core.EnvName) ([]core.EnvVar, error) {

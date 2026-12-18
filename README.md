@@ -123,7 +123,8 @@ which another service builds (`image: app-worker:latest` next to a `build:`
 that produces the same tag) runs that build instead of pulling the name from a
 registry.
 
-**Values.** They are encrypted and never shown again. Turn on "available at
+**Values.** They are encrypted. The Environment tab hides them until you pick
+"show" on one, and the server logs each time. Turn on "available at
 build" for those the build needs. Anything named `NEXT_PUBLIC_` or `VITE_` ends
 up in the browser, so never put a secret there.
 

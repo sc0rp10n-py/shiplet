@@ -469,6 +469,10 @@ export function mockApi(): Plugin {
     emitChange();
     return json(list);
   });
+  on("POST", "/projects/:slug/envs/:env/vars/:id/reveal", ({ m }) => {
+    const v = (st.vars.get(`${m[1]}/${m[2]}`) ?? []).find((x) => x.id === Number(m[3]));
+    return v ? json({ value: `mock-value-of-${v.key.toLowerCase()}` }) : fail(404, "not found");
+  });
   on("DELETE", "/projects/:slug/envs/:env/vars/:id", ({ m }) => {
     const key = `${m[1]}/${m[2]}`;
     st.vars.set(key, (st.vars.get(key) ?? []).filter((v) => v.id !== Number(m[3])));

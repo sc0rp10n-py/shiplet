@@ -1087,7 +1087,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Keys only. Values can never be read back. */
+        /** Keys only. A value is shown on request through the reveal endpoint. */
         get: {
             parameters: {
                 query?: never;
@@ -1173,6 +1173,43 @@ export interface paths {
                 };
             };
         };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{slug}/envs/{env}/vars/{id}/reveal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Show one stored value. Anyone who may edit the value may see it. The request is logged without the value. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            value: string;
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1878,7 +1915,7 @@ export interface components {
             buildTime: boolean;
             /** @description Ends up in the browser (NEXT_PUBLIC_ */
             public: boolean;
-            /** @description The stored value is the empty string. Values can not be read back, so this is all the API says about one */
+            /** @description The stored value is the empty string. The list never carries a value, only this flag */
             empty: boolean;
             /** Format: date-time */
             updatedAt: string;

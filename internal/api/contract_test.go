@@ -312,6 +312,10 @@ func TestResponsesMatchContract(t *testing.T) {
 		varID = l[0].ID
 		return code, raw
 	}
+	steps["POST /projects/{slug}/envs/{env}/vars/{id}/reveal"] = func() (int, []byte) {
+		e.worker.open = func(int64) (string, error) { return "2", nil }
+		return e.call("POST", "/api/projects/demo/envs/prod/vars/"+itoa(varID)+"/reveal", nil)
+	}
 	steps["DELETE /projects/{slug}/envs/{env}/vars/{id}"] = func() (int, []byte) {
 		return e.call("DELETE", "/api/projects/demo/envs/prod/vars/"+itoa(varID), nil)
 	}
@@ -366,6 +370,7 @@ func TestResponsesMatchContract(t *testing.T) {
 		"GET /projects", "GET /projects/{slug}", "PATCH /projects/{slug}", "GET /projects/{slug}/workflow",
 		"POST /projects/{slug}/services", "PUT /projects/{slug}/services/{serviceId}", "DELETE /projects/{slug}/services/{serviceId}",
 		"PATCH /projects/{slug}/envs/{env}", "PUT /projects/{slug}/envs/{env}/vars", "GET /projects/{slug}/envs/{env}/vars",
+		"POST /projects/{slug}/envs/{env}/vars/{id}/reveal",
 		"DELETE /projects/{slug}/envs/{env}/vars/{id}", "POST /projects/{slug}/envs/{env}/routes",
 		"DELETE /projects/{slug}/envs/{env}/routes/{id}", "GET /dns-check",
 		"GET /projects/{slug}/envs/{env}/deployments", "POST /projects/{slug}/envs/{env}/deployments",

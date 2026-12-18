@@ -201,8 +201,9 @@ type varView struct {
 	Key       string `json:"key"`
 	BuildTime bool   `json:"buildTime"`
 	Public    bool   `json:"public"`
-	// Empty is true when the stored value is the empty string. Values cannot
-	// be read back, so this is the one thing the dashboard can tell about them.
+	// Empty is true when the stored value is the empty string. The list never
+	// carries a value, so this is all it can tell about one. Showing a value
+	// goes through the worker, see revealVar.
 	Empty     bool `json:"empty"`
 	UpdatedAt any  `json:"updatedAt"`
 }
@@ -523,4 +524,45 @@ func (a *API) deleteRoute(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	noContent(w, http.StatusNoContent)
+}
+
+// revealVar shows one stored value. It is a POST so nothing caches or
+// prefetches it. Whoever may edit a value may see it, since they could replace
+// it anyway. The request is logged with the name, never the value.
+func (a *API) revealVar(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	p, env, ok := a.projectEnv(w, r)
+	if !ok {
+		return
+	}
+	id, ok := pathID(r, "id")
+	if !ok {
+		notFound(w)
+		return
+	}
+	vars, err := a.o.Store.ListEnvVars(ctx, p.ID, env.Name)
+	if err != nil {
+		a.serverError(w, r, err)
+		return
+	}
+	for _, v := range vars {
+		if v.ID != id {
+			continue
+		}
+		value, err := a.o.Worker.OpenValue(ctx, v.ID)
+		if err != nil {
+			a.log.Warn("reveal value", "project", p.Slug, "env", env.Name, "key", v.Key, "err", err)
+			writeError(w, http.StatusBadGateway, "The value could not be read. Is the Shiplet worker running?")
+			return
+		}
+		who := "unknown"
+		if me, ok := core.PrincipalFrom(ctx); ok {
+			who = me.Username
+		}
+		a.log.Info("value revealed", "project", p.Slug, "env", env.Name, "key", v.Key, "by", who)
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, http.StatusOK, map[string]string{"value": value})
+		return
+	}
+	notFound(w)
 }
