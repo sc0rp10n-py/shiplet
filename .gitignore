@@ -13,3 +13,6 @@ web/dist/*
 coverage.out
 /.agent/
 .gitnexus
+.claude/
+AGENTS.md
+CLAUDE.md
